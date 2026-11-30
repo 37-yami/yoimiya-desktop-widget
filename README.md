@@ -47,6 +47,7 @@ yoimiya-desktop-widget/
 ├── characters/yoimiya/        ← ★ 角色包（换角色 = 换目录，渲染层零改动）
 │   ├── manifest.json          ← { name, sprite, emotionSprites, lines[], voices[], bubbleStyle }
 │   ├── emotions/*.webp        ← AI 形态：情绪立绘集（idle/happy/excited/shy/sad/sleepy）
+│   ├── source/*.png           ← AI 形态的 6 张原图（即梦生成；可用脚本重新抠图、重建 emotions/）
 │   └── voices/voice1-5.mp3    ← 官方语音（小写 .mp3，asar 兼容）
 ├── tray-icon.png / -32.png    ← 托盘图标（16×16 + 32×32 高 DPI）
 ├── scripts/                   ← 构建 / 启动器 / 立绘处理 / 测试脚本
@@ -243,9 +244,9 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 ### 替换角色形象
 
 - **方式一（情绪立绘集，效果最好）**：准备同一角色的 6 张图（纯色背景、全身、
-  每张一个姿势），按下表命名后放进一个文件夹，一条命令完成抠图与接入
-  （脚本默认读取项目下的 `.source-assets/ai/`，这个文件夹需要自己新建；
-  图片放在别处则加 `--input-dir 文件夹路径`）：
+  每张一个姿势），按下表命名后放进一个文件夹，一条命令完成抠图与接入。
+  脚本默认读取 `characters/yoimiya/source/`（仓库自带的 6 张原图就在这里，
+  所以直接运行下面的命令就能重建现有的情绪立绘）；图片放在别处则加 `--input-dir 文件夹路径`：
 
   | 文件名                                                             | 姿势             |
   | ------------------------------------------------------------------ | ---------------- |
@@ -256,8 +257,8 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
   python scripts/build_emotion_sprites.py     # → characters/yoimiya/emotions/*.webp
   ```
 
-  脚本会用**同一个裁切框**处理全部图片（否则切换情绪时角色会跳位），并在图片所在
-  文件夹输出一张带脚底基准线的质检图 `_qa-sheet.png`。出图用的 Prompt 与方法见
+  脚本会用**同一个裁切框**处理全部图片（否则切换情绪时角色会跳位），并输出一张
+  带脚底基准线的质检图到 `.source-assets/emotions-qa-sheet.png`。出图用的 Prompt 与方法见
   `docs/poc/B1-ai-art-guide.md`。六个姿势齐全时挂件才会启用情绪集，
   缺任何一张都整体回落到单张 `sprite`；
 

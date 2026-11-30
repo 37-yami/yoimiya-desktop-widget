@@ -71,6 +71,15 @@ test('真实角色包：六个姿势的情绪立绘集全部解析成功且文�
   }
 });
 
+test('AI 形态的 6 张原图随仓库提供（build_emotion_sprites.py 可一条命令重建 emotions/）', () => {
+  const { POSES } = require('../character.js');
+  for (const pose of POSES) {
+    const abs = path.join(ROOT, 'characters', 'yoimiya', 'source', `${pose}.png`);
+    assert.ok(fs.existsSync(abs), `缺少原图：${abs}`);
+    assert.ok(fs.statSync(abs).size > 100 * 1024, `原图过小，可能不是完整图片：${abs}`);
+  }
+});
+
 test('manifest 的 lineEmotions / lineMotions 与 lines 等长且取值合法（本地台词各带情绪）', () => {
   const { loadCharacterPack } = require('../character.js');
   const { EMOTIONS, MOTIONS } = require('../llm.js');

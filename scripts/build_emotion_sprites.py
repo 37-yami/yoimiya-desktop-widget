@@ -3,10 +3,11 @@
 情绪立绘集构建：多张同角色图 → 抠图 → 清杂点 → 统一取景 → 输出
 ======================================================
 用法:
-  python scripts/build_emotion_sprites.py --input-dir .source-assets/ai \
-      --out-dir characters/yoimiya/emotions [--height 640] [--model isnet-general-use]
+  python scripts/build_emotion_sprites.py            # 用仓库自带的 6 张原图重建
+  python scripts/build_emotion_sprites.py --input-dir 你的文件夹 [--height 640] [--model isnet-general-use]
 
-输入目录下按文件名识别姿势：idle / happy / excited / shy / sad / sleepy（.png/.jpg/.webp）。
+原图目录下按文件名识别姿势：idle / happy / excited / shy / sad / sleepy（.png/.jpg/.webp）。
+仓库自带的原图在 characters/yoimiya/source/（也是默认输入目录）。
 
 关键设计 —— 统一取景（否则切换情绪时角色会跳位）:
   六张图各自的内容包围盒取【并集】得到唯一裁切框，所有图都用同一个框裁切，
@@ -50,8 +51,17 @@ def content_bbox(img, thresh=128):
 
 def main():
     ap = argparse.ArgumentParser(description="情绪立绘集构建")
-    ap.add_argument("--input-dir", default=str(ROOT / ".source-assets" / "ai"))
+    ap.add_argument(
+        "--input-dir",
+        default=str(ROOT / "characters" / "yoimiya" / "source"),
+        help="原图目录（文件名 = 姿势名.png）；默认用仓库自带的 6 张原图",
+    )
     ap.add_argument("--out-dir", default=str(ROOT / "characters" / "yoimiya" / "emotions"))
+    ap.add_argument(
+        "--qa",
+        default=str(ROOT / ".source-assets" / "emotions-qa-sheet.png"),
+        help="质检图输出路径（默认放在不入库的 .source-assets/ 下）",
+    )
     ap.add_argument("--height", type=int, default=640, help="输出高度(px)，宽度按比例")
     ap.add_argument("--model", default="isnet-general-use")
     ap.add_argument("--quality", type=int, default=85)
@@ -117,7 +127,8 @@ def main():
         dr.line([x, pad + 20 + b, x + out_w, pad + 20 + b], fill=(255, 60, 60))
         dr.text((x + 4, pad + 4), f"{pose}  feet_y={b}", fill=(0, 0, 0))
         print(f"  [质检] {pose:<8} 输出包围盒 l={l} t={t} r={r} 脚底 y={b}")
-    qa_path = src_dir / "_qa-sheet.png"
+    qa_path = Path(args.qa)
+    qa_path.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(qa_path)
     print(f"质检图: {qa_path}")
     return 0

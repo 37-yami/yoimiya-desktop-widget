@@ -113,7 +113,8 @@ Q版动漫原创角色少女，烟花祭典主题，暖橙色双马尾，大红�
 
 ### 2A. 六张图 → 情绪立绘集（推荐，挂件会按情绪自动换姿势）
 
-把 6 张图按下面的名字放进 `.source-assets/ai/`（不入库），每张一个姿势：
+把 6 张图按下面的名字放进一个文件夹，每张一个姿势
+（仓库自带的原图就在 `characters/yoimiya/source/`，是该脚本的默认输入目录；自己的图放别处则加 `--input-dir`）：
 
 | 文件名        | 姿势                          |
 | ------------- | ----------------------------- |
@@ -127,7 +128,7 @@ Q版动漫原创角色少女，烟花祭典主题，暖橙色双马尾，大红�
 ```bash
 python scripts/build_emotion_sprites.py
 # → characters/yoimiya/emotions/{idle,happy,excited,shy,sad,sleepy}.webp
-# → .source-assets/ai/_qa-sheet.png（质检图：灰底并排 + 包围盒 + 脚底基准线）
+# → .source-assets/emotions-qa-sheet.png（质检图：灰底并排 + 包围盒 + 脚底基准线）
 ```
 
 脚本要点：全部图**共用同一个裁切框**（否则切换情绪时角色会跳位）、自动清除水印残点与
