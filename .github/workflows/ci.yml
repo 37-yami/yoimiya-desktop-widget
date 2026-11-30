@@ -38,6 +38,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Build (绿色包 zip，tag 发布用)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: npm run build:green
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # GitHub runner 直连官方源更快更稳；脚本会尊重这两个已设置的变量
+          ELECTRON_MIRROR: https://github.com/electron/electron/releases/download/
+          ELECTRON_BUILDER_BINARIES_MIRROR: https://github.com/electron-userland/electron-builder-binaries/releases/download/
+
       - name: Build (dir only, 校验打包)
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         run: npm run build:dir
@@ -48,8 +57,10 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@v4
         with:
-          name: YoimiyaWidget-portable
-          path: dist/YoimiyaWidget.exe
+          name: YoimiyaWidget-release
+          path: |
+            dist/YoimiyaWidget.exe
+            dist/YoimiyaWidget-green-*.zip
           if-no-files-found: error
 
   release:
@@ -59,20 +70,33 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout（取 CHANGELOG 作为发布说明）
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+
       - name: Download artifact
         uses: actions/download-artifact@v4
         with:
-          name: YoimiyaWidget-portable
+          name: YoimiyaWidget-release
           path: dist
 
       - name: Generate SHA256 checksum
         run: |
           cd dist
-          sha256sum YoimiyaWidget.exe > YoimiyaWidget.exe.sha256
+          sha256sum YoimiyaWidget.exe YoimiyaWidget-green-*.zip > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Extract release notes（CHANGELOG 的第一个小节）
+        run: awk '/^## /{c++; next} c==1' CHANGELOG.md > notes.md
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ github.ref_name }}
+          body_path: notes.md
           files: |
             dist/YoimiyaWidget.exe
-            dist/YoimiyaWidget.exe.sha256
+            dist/YoimiyaWidget-green-*.zip
+            dist/SHA256SUMS

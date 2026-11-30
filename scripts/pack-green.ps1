@@ -21,8 +21,14 @@ Set-Location $root
 # --- use npmmirror for electron-builder / electron downloads ----------------
 # electron-builder fetches winCodeSign & nsis from github.com by default,
 # which is often unreachable. npmmirror hosts the same binaries.
-$env:ELECTRON_BUILDER_BINARIES_MIRROR = 'https://npmmirror.com/mirrors/electron-builder-binaries/'
-$env:ELECTRON_MIRROR                  = 'https://npmmirror.com/mirrors/electron/'
+# An already-set variable is respected, so CI can point at the official
+# sources instead (see .github/workflows/ci.yml).
+if (-not $env:ELECTRON_BUILDER_BINARIES_MIRROR) {
+  $env:ELECTRON_BUILDER_BINARIES_MIRROR = 'https://npmmirror.com/mirrors/electron-builder-binaries/'
+}
+if (-not $env:ELECTRON_MIRROR) {
+  $env:ELECTRON_MIRROR = 'https://npmmirror.com/mirrors/electron/'
+}
 
 # --- read version from package.json ---------------------------------------
 $version = (Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
