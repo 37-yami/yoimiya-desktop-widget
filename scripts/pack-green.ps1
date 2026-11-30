@@ -37,8 +37,10 @@ $version = (Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
 # --dir only (no portable target): avoids electron-builder re-downloading
 # NSIS tooling from github.com, which is often unreachable and would fail
 # the whole green-package build.
+# --publish never: in a CI environment on a tagged commit, electron-builder
+# would otherwise try to publish a GitHub Release by itself and fail.
 Write-Host "[1/3] Building win-unpacked via electron-builder ..."
-npx electron-builder --win --dir
+npx electron-builder --win --dir --publish never
 if ($LASTEXITCODE -ne 0) { throw "electron-builder failed with exit code $LASTEXITCODE" }
 
 $dist = Join-Path $root 'dist'
