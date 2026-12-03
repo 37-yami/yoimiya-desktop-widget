@@ -1,85 +1,62 @@
-# -*- coding: utf-8 -*-
-"""
-验收校验：characters/yoimiya/yoimiya.webp 资源是否达标
-=====================================================
-用法:  python scripts/verify_sprite.py
-
-验收标准（任务书 P0-1 / P0-2）:
-  ① 文件体积 <= 5MB
-  ② 首帧四角 alpha == 0（黑底已去除）
-  ③ 帧率在 12-16fps 区间
-  ④ 尺寸 <= 480（压缩过）
-返回码: 0 全部通过 / 1 有失败项
-"""
-import sys
+﻿# -*- coding: utf-8 -*-
+"""Verify current manifest assets, native alpha, dimensions and foot alignment."""
+import json
 from pathlib import Path
-
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-SPRITE = ROOT / "characters" / "yoimiya" / "yoimiya.webp"
-MAX_BYTES = 5 * 1024 * 1024
+POSES = ('idle', 'happy', 'excited', 'shy', 'sad', 'sleepy')
 
 
-def main() -> int:
-    failures = []
-
-    if not SPRITE.exists():
-        print(f"FAIL 文件不存在: {SPRITE}")
-        return 1
-
-    size_bytes = SPRITE.stat().st_size
-    size_mb = size_bytes / 1024 / 1024
-    if size_bytes <= MAX_BYTES:
-        print(f"PASS 体积 {size_mb:.2f}MB (<= 5MB)")
-    else:
-        failures.append(f"体积 {size_mb:.2f}MB 超 5MB")
-
-    im = Image.open(SPRITE)
-    im.load()
-    n_frames = getattr(im, "n_frames", 1)
-    duration = im.info.get("duration", 0)
-    fps = 1000 / duration if duration else 0
-
-    if 12 <= fps <= 17:
-        print(f"PASS 帧率 {fps:.1f}fps ({n_frames} 帧, {duration}ms/帧)")
-    else:
-        failures.append(f"帧率 {fps:.1f}fps 不在 12-17 区间")
-
-    w, h = im.size
-    if max(w, h) <= 480:
-        print(f"PASS 尺寸 {w}x{h} (<= 480)")
-    else:
-        failures.append(f"尺寸 {w}x{h} 超 480")
-
-    # 首帧四角 alpha 必须为 0（黑边消除）
-    first = im.convert("RGBA")
-    px = first.load()
-    corners = [(1, 1), (w - 2, 1), (1, h - 2), (w - 2, h - 2)]
-    opaque_corners = [c for c in corners if px[c][3] != 0]
-    if not opaque_corners:
-        print("PASS 首帧四角 alpha=0（黑底已去除）")
-    else:
-        failures.append(f"四角仍不透明: {opaque_corners} 值 {[px[c] for c in opaque_corners]}")
-
-    # 半透明像素占比（抗锯齿边缘存在的证据，>0 说明边缘处理过而非硬切）
-    semi = 0
+def main():
+    manifest = json.loads((ROOT / 'characters/yoimiya/manifest.json').read_text(encoding='utf8'))
+    failures, dimensions, feet = [], set(), []
+    if not (ROOT / manifest['sprite']).is_file():
+        failures.append('Original sprite is missing')
     total = 0
-    for y in range(0, h, 5):
-        for x in range(0, w, 5):
-            total += 1
-            if 0 < px[x, y][3] < 255:
-                semi += 1
-    ratio = semi / max(total, 1)
-    print(f"INFO 半透明像素采样占比 {ratio:.3%}（>0 即有抗锯齿边缘）")
+    for pose in POSES:
+        path = ROOT / manifest['emotionSprites'][pose]
+        if not path.is_file():
+            failures.append(f'{pose}: missing file')
+            continue
+        total += path.stat().st_size
+        with Image.open(path) as source:
+            frame_count = getattr(source, 'n_frames', 1)
+            for index in range(frame_count):
+                source.seek(index)
+                frame_alpha = source.convert('RGBA').getchannel('A')
+                w, h = source.size
+                if any(frame_alpha.getpixel(point) for point in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]):
+                    failures.append(f'{pose}: frame {index} has nontransparent corner')
+            source.seek(0)
+            image = source.convert('RGBA')
+        if pose == 'idle' and (ROOT / 'characters/yoimiya/source/animation').is_dir() and frame_count < 4:
+            failures.append('Idle animation is missing or collapsed to a still image')
+        dimensions.add(image.size)
+        alpha = image.getchannel('A')
+        box = alpha.point(lambda value: 255 if value >= 128 else 0).getbbox()
+        if not box:
+            failures.append(f'{pose}: empty image')
+            continue
+        feet.append(box[3])
+        w, h = image.size
+        corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]
+        if any(alpha.getpixel(point) for point in corners):
+            failures.append(f'{pose}: nontransparent corner')
+        if max(w, h) > 640 or min(w, h) < 100:
+            failures.append(f'{pose}: unexpected size {image.size}')
+        print(f'PASS {pose}: {w}x{h}, alpha={alpha.getextrema()}, feet={box[3]}, {path.stat().st_size // 1024}KB')
+    if len(dimensions) != 1:
+        failures.append('Emotion images use different canvas sizes')
+    if feet and max(feet) - min(feet) > 4:
+        failures.append('Foot baseline differs by more than 4px')
+    if total > 5 * 1024 * 1024:
+        failures.append('Combined emotion assets exceed 5MB')
+    for failure in failures:
+        print('FAIL', failure)
+    print(f'Total: {total // 1024}KB; failures: {len(failures)}')
+    return int(bool(failures))
 
-    if failures:
-        for f in failures:
-            print(f"FAIL {f}")
-        return 1
-    print("=== 全部通过 ===")
-    return 0
 
-
-if __name__ == "__main__":
-    sys.exit(main())
+if __name__ == '__main__':
+    raise SystemExit(main())

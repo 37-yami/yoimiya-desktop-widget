@@ -8,6 +8,28 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+test('AI idle is an actual multiframe WebP and animation drawings remain available', () => {
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(ROOT, 'characters/yoimiya/manifest.json'), 'utf8')
+  );
+  const data = fs.readFileSync(path.join(ROOT, manifest.emotionSprites.idle));
+  assert.equal(data.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(data.toString('ascii', 8, 12), 'WEBP');
+  let frames = 0,
+    animated = false;
+  for (let offset = 12; offset + 8 <= data.length;) {
+    const name = data.toString('ascii', offset, offset + 4);
+    const size = data.readUInt32LE(offset + 4);
+    if (name === 'ANIM') animated = true;
+    if (name === 'ANMF') frames++;
+    offset += 8 + size + (size % 2);
+  }
+  assert.ok(animated && frames >= 4, `expected animation, found ${frames} frames`);
+  for (const frame of ['blink-half', 'blink-closed', 'wave-out']) {
+    assert.ok(fs.existsSync(path.join(ROOT, `characters/yoimiya/source/animation/${frame}.png`)));
+  }
+});
+
 test('loadCharacterPack 返回 manifest 与正斜杠相对目录名', () => {
   const { loadCharacterPack } = require('../character.js');
   const pack = loadCharacterPack();

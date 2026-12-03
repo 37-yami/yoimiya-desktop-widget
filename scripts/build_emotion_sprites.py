@@ -64,6 +64,7 @@ def main():
     )
     ap.add_argument("--height", type=int, default=640, help="输出高度(px)，宽度按比例")
     ap.add_argument("--model", default="isnet-general-use")
+    ap.add_argument("--preserve-alpha", action="store_true", help="输入已透明：保留原始 alpha，不再次抠图")
     ap.add_argument("--quality", type=int, default=85)
     ap.add_argument("--margin", type=float, default=0.04, help="裁切框外扩比例（相对内容高度）")
     args = ap.parse_args()
@@ -80,13 +81,20 @@ def main():
     if missing:
         raise SystemExit(f"输入目录缺少姿势图: {missing}（需在 {src_dir} 提供 <pose>.png）")
 
-    remover = build_rembg_remover(args.model)
+    remover = None
 
     cut = {}
     print(f"{'姿势':<8} {'原图尺寸':<12} 内容包围盒 l,t,r,b")
     for pose in POSES:
         img = Image.open(files[pose]).convert("RGBA")
-        out = clean_alpha(remover(img))
+        if args.preserve_alpha or img.getchannel("A").getextrema()[0] == 0:
+            if img.getchannel("A").getextrema()[0] != 0:
+                raise SystemExit(f"{pose}: 输入没有透明背景，不能使用 --preserve-alpha")
+            out = img
+        else:
+            if remover is None:
+                remover = build_rembg_remover(args.model)
+            out = clean_alpha(remover(img))
         cut[pose] = out
         print(f"{pose:<8} {str(img.size):<12} {content_bbox(out)}")
 
@@ -131,6 +139,9 @@ def main():
     qa_path.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(qa_path)
     print(f"质检图: {qa_path}")
+    from build_idle_animation import build_idle_animation
+    build_idle_animation(src_dir, (L, T, R, B), (out_w, args.height), out_dir / 'idle.webp',
+                         preview=ROOT / 'docs/art/idle-preview.gif')
     return 0
 
 
