@@ -1,5 +1,19 @@
 # 🎆 宵宫桌面悬浮挂件 — Yoimiya Desktop Widget
 
+### 当前开发版：1.3
+
+- 右键角色或托盘 → **偏好设置**，可填写 AI 接口、模型和 Key，调整主动搭话与跨午夜免打扰时段。
+- AI 回复逐句显示、逐句合成并顺序播放。未配置 GPT-SoVITS 时，可用系统中文声音朗读对应文字；系统声音不是角色克隆音色，无可用声音时保持文字回复。
+- AI 形态更新为统一的圆润 Q 版透明形象；待机时以逐帧 WebP 循环眨眼和轻挥手，互动时切换五种情绪。右键 → **形象切换 → AI 形态** 查看。
+- 修复重启置顶、全屏误判、隐藏后迟到回复发声、慢回复气泡消失和流式转义解析问题。
+- GPT-SoVITS 仍需自行部署服务并提供参考音频；Live2D 仍为独立实验页面。
+
+设置窗口新保存的 Key 使用 Windows `safeStorage` 加密，不会回显；空着 Key 保存会保留当前 Key。
+设置页保存的连接参数优先于 `.env.local`。源码版把该文件放项目根目录，绿色包放 exe 所在目录，单文件 portable 放外层启动 exe 所在目录。
+
+当前透明素材重建：`python scripts/build_emotion_sprites.py --preserve-alpha`；验收：`python scripts/verify_sprite.py`。
+生成提示词和参考说明见 [新立绘制作记录](docs/art/2026-12-03-chibi.md)。
+
 > 原神角色「宵宫」的 Q 版像素风桌面宠物，基于 Electron 构建。  
 > 透明悬浮 · 语音互动 · 全屏避让 · 拖拽移动 · 绿色免安装
 
@@ -254,7 +268,7 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
   | `happy.png` / `excited.png` / `shy.png` / `sad.png` / `sleepy.png` | 5 种情绪         |
 
   ```bash
-  python scripts/build_emotion_sprites.py     # → characters/yoimiya/emotions/*.webp
+  python scripts/build_emotion_sprites.py --preserve-alpha  # 原图已有透明背景时保留 alpha
   ```
 
   脚本会用**同一个裁切框**处理全部图片（否则切换情绪时角色会跳位），并输出一张
@@ -365,7 +379,7 @@ git clone -b master https://github.com/37-yami/yoimiya-desktop-widget.git
 ### 全屏游戏时挂件不消失？
 
 1. 确认右键菜单中「🎮 全屏应用时自动隐藏」已勾选
-2. 如果 Windows 设置了「自动隐藏任务栏」，workArea 检测会误判——请用右键菜单「暂时隐藏」手动控制
+2. 1.3 起使用前台窗口实际边界检测，支持自动隐藏任务栏与无任务栏副屏。通过隐藏的 PowerShell/Win32 辅助进程读取，无需管理员权限；若系统策略阻止该进程，可用托盘手动隐藏。
 3. v1.1.0 起只检测**挂件所在显示器**的全屏状态；若挂件在副屏而游戏全屏在主屏，挂件不会隐藏（属预期行为，把挂件拖到主屏即可）
 
 ### 挂件被拖丢了 / 找不到了？

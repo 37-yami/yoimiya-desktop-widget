@@ -61,7 +61,7 @@ function createFullscreenMonitor({
           try {
             rect = JSON.parse(line);
             updatedAt = Date.now();
-            onChange();
+            onChange(true);
           } catch (_) {
             /* Ignore incomplete or diagnostic output. */
           }
@@ -73,7 +73,7 @@ function createFullscreenMonitor({
         child = null;
         rect = null;
         updatedAt = 0;
-        onChange();
+        onChange(false);
       };
       proc.on('error', clear);
       proc.on('exit', clear);

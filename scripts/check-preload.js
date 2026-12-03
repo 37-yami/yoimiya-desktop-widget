@@ -13,12 +13,15 @@
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { DEFAULT_PREFERENCES } = require('../preferences');
-const { registerCharacterIpc, buildCharacterPack } = require('../character');
-const { WIDGET_WIDTH, WIDGET_HEIGHT } = require('../config');
+const PROJECT_ROOT = path.join(__dirname, '..');
+const ROOT = process.argv.includes('--packaged')
+  ? path.join(PROJECT_ROOT, 'dist', 'win-unpacked', 'resources', 'app.asar')
+  : PROJECT_ROOT;
+const { DEFAULT_PREFERENCES } = require(path.join(ROOT, 'preferences'));
+const { registerCharacterIpc, buildCharacterPack } = require(path.join(ROOT, 'character'));
+const { WIDGET_WIDTH, WIDGET_HEIGHT } = require(path.join(ROOT, 'config'));
 
 delete process.env.ELECTRON_RUN_AS_NODE;
-const ROOT = path.join(__dirname, '..');
 
 const failures = [];
 const watchdog = setTimeout(() => {
@@ -37,6 +40,7 @@ app.whenReady().then(async () => {
     soundEnabled: false,
     volume: 100,
     aiChatEnabled: false,
+    preferences: { ...DEFAULT_PREFERENCES, systemVoiceEnabled: false },
   }));
   const testPreferences = {
     ...DEFAULT_PREFERENCES,
@@ -65,8 +69,28 @@ app.whenReady().then(async () => {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      backgroundThrottling: false,
       preload: path.join(ROOT, 'preload.js'),
     },
+  });
+  // A silent, valid PCM WAV exercises decode/playback/cleanup without a TTS service.
+  const wav = Buffer.alloc(44 + 3200);
+  wav.write('RIFF');
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16000, 24);
+  wav.writeUInt32LE(32000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(3200, 40);
+  ipcMain.handle('llm-chat', (_event, _text, requestId) => {
+    win.webContents.send('llm-sentence', { requestId, sentence: '语音清理测试。' });
+    win.webContents.send('tts-audio', { requestId, text: '语音清理测试。', audio: wav });
+    return { ok: true, text: '语音清理测试。', emotion: 'happy', motion: 'idle', tts: 'stream' };
   });
 
   const preloadErrors = [];
@@ -253,7 +277,7 @@ app.whenReady().then(async () => {
   check(settingsSaved && settingsInfo.status.includes('已保存'), '设置页表单可保存');
   check(!settingsInfo.hasKey, '设置页不回显 API Key');
   check(settingsInfo.width <= 660, '设置页没有水平溢出');
-  const qaDir = path.join(ROOT, '.source-assets');
+  const qaDir = path.join(PROJECT_ROOT, '.source-assets');
   fs.mkdirSync(qaDir, { recursive: true });
   fs.writeFileSync(
     path.join(qaDir, 'settings-preview.png'),
@@ -268,6 +292,46 @@ app.whenReady().then(async () => {
     (await win.webContents.capturePage()).toPNG()
   );
   preferencesWindow.destroy();
+  win.webContents.send('ai-chat-toggled', true);
+  win.webContents.send('sound-toggled', true);
+  const audioState = await win.webContents.executeJavaScript(
+    `(async () => {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const slider = document.getElementById('volumeSlider');
+    slider.value = 0; slider.dispatchEvent(new Event('input'));
+    const widget = document.getElementById('yoimiyaWidget');
+    widget.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
+    widget.dispatchEvent(new MouseEvent('mouseup', { button: 0, bubbles: true }));
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    return { ...window.__widget.getAudioState(), transform: document.getElementById('characterInner').style.transform };
+  })()`,
+    true
+  );
+  check(
+    audioState.active === 0 && audioState.queued === 0 && !audioState.pumping,
+    'WAV 播放结束或失败后释放音频和队列'
+  );
+  check(!audioState.transform, '音频结束后清理口型动画');
+  if (process.platform === 'win32') {
+    const { createFullscreenMonitor } = require(path.join(ROOT, 'fullscreen'));
+    let monitor;
+    const observed = await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        monitor.stop();
+        resolve(false);
+      }, 10000);
+      monitor = createFullscreenMonitor({
+        onChange: (received) => {
+          if (!received) return;
+          clearTimeout(timer);
+          monitor.stop();
+          resolve(true);
+        },
+      });
+      monitor.start();
+    });
+    check(observed, '前台窗口辅助进程可从当前资源路径运行（含 asar）');
+  }
   clearTimeout(watchdog);
   console.log(failures.length ? `\n✖ ${failures.length} 项失败` : '\n✔ preload 回归检查全部通过');
   app.exit(failures.length ? 1 : 0);
