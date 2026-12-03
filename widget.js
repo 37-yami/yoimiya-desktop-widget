@@ -132,7 +132,7 @@
    *   idle/happy/...  = AI 形态的情绪立绘
    */
   const POSE_SOURCES = {
-    original: character?.sprite || 'yoimiya.gif',
+    original: character?.sprite || 'yoimiya-transparent.gif',
     ...(EMOTION_SPRITES || {}),
   };
 

@@ -206,7 +206,8 @@ app.whenReady().then(async () => {
   check(info.bubbleShown, '欢迎气泡已显示');
 
   // ---- 形态：原形态（默认）/ AI 形态（manifest.emotionSprites）----
-  const ORIG = 'yoimiya.gif';
+  // 原形态文件名以角色包清单为准（manifest.sprite），不在这里写死
+const ORIG = buildCharacterPack().manifest.sprite;
   check((initial || '').endsWith(ORIG), '默认原形态：启动时显示原图', initial);
   check(info.modeAtStart === 'original', '初始模式为 original', String(info.modeAtStart));
   check((info.afterWelcome || '').endsWith(ORIG), '原形态下欢迎气泡不换图', info.afterWelcome);

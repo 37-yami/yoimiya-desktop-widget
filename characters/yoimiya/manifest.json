@@ -1,8 +1,8 @@
 {
   "name": "yoimiya",
   "displayName": "宵宫",
-  "version": 4,
-  "sprite": "yoimiya.gif",
+  "version": 5,
+  "sprite": "yoimiya-transparent.gif",
   "emotionSprites": {
     "idle": "characters/yoimiya/emotions/idle.webp",
     "happy": "characters/yoimiya/emotions/happy.webp",
@@ -11,7 +11,7 @@
     "sad": "characters/yoimiya/emotions/sad.webp",
     "sleepy": "characters/yoimiya/emotions/sleepy.webp"
   },
-  "art": "sprite=原形态（原 GIF）；emotionSprites=AI 形态（2026-12-03 圆润 Q版，待机为眨眼和轻挥手逐帧循环，另有五种情绪立绘，原生透明）。右键菜单可切换，默认原形态",
+  "art": "sprite=原形态（yoimiya-transparent.gif，透明背景 GIF）；emotionSprites=AI 形态（2026-12-03 圆润 Q版，待机为眨眼和轻挥手逐帧循环，另有五种情绪立绘，原生透明）。右键菜单可切换，默认原形态",
   "lines": [
     "烟花易逝，人情长存！✨",
     "风好大，声音都被吹回来啦～🎆",
