@@ -1,6 +1,6 @@
 # 🎆 宵宫桌面悬浮挂件 — Yoimiya Desktop Widget
 
-### 当前开发版：1.3
+### 当前版本：v1.2.1
 
 - 右键角色或托盘 → **偏好设置**，可填写 AI 接口、模型和 Key，调整主动搭话与跨午夜免打扰时段。
 - AI 回复逐句显示、逐句合成并顺序播放。未配置 GPT-SoVITS 时，可用系统中文声音朗读对应文字；系统声音不是角色克隆音色，无可用声音时保持文字回复。
@@ -357,10 +357,10 @@ npm start
 
 ### 想用老版本？
 
-改造前的 v1.1.0 保留在 `master` 分支（当前版本在 `main`）：
+仓库仅保留 `main` 分支，历史版本可通过标签获取，例如旧版 `V1.1`：
 
 ```bash
-git clone -b master https://github.com/37-yami/yoimiya-desktop-widget.git
+git clone --branch V1.1 https://github.com/37-yami/yoimiya-desktop-widget.git
 ```
 
 ### npm install 报 EPERM / cleanup Failed to remove some directories？
@@ -379,7 +379,7 @@ git clone -b master https://github.com/37-yami/yoimiya-desktop-widget.git
 ### 全屏游戏时挂件不消失？
 
 1. 确认右键菜单中「🎮 全屏应用时自动隐藏」已勾选
-2. 1.3 起使用前台窗口实际边界检测，支持自动隐藏任务栏与无任务栏副屏。通过隐藏的 PowerShell/Win32 辅助进程读取，无需管理员权限；若系统策略阻止该进程，可用托盘手动隐藏。
+2. v1.2.1 起使用前台窗口实际边界检测，支持自动隐藏任务栏与无任务栏副屏。通过隐藏的 PowerShell/Win32 辅助进程读取，无需管理员权限；若系统策略阻止该进程，可用托盘手动隐藏。
 3. v1.1.0 起只检测**挂件所在显示器**的全屏状态；若挂件在副屏而游戏全屏在主屏，挂件不会隐藏（属预期行为，把挂件拖到主屏即可）
 
 ### 挂件被拖丢了 / 找不到了？
