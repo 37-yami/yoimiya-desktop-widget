@@ -11,6 +11,7 @@ function mainHarness(overrides = {}) {
   const settings = { ...require('../store').defaults(), ...overrides };
   const windows = [];
   const sent = [];
+  const handlers = new Map();
   let ready, menu, foreground, changed;
   const display = {
     bounds: { x: 100, y: 0, width: 1920, height: 1080 },
@@ -34,6 +35,7 @@ function mainHarness(overrides = {}) {
       this.position = [options.x, options.y];
       this.webContents = new EventEmitter();
       this.webContents.send = (...args) => sent.push(args);
+      this.webContents.setWindowOpenHandler = () => {};
       windows.push(this);
     }
     loadFile() {}
@@ -66,7 +68,7 @@ function mainHarness(overrides = {}) {
     setContextMenu() {}
   }
   const ipcMain = new EventEmitter();
-  ipcMain.handle = () => {};
+  ipcMain.handle = (name, handler) => handlers.set(name, handler);
   const screen = new EventEmitter();
   Object.assign(screen, {
     getPrimaryDisplay: () => display,
@@ -74,6 +76,11 @@ function mainHarness(overrides = {}) {
     screenToDipRect: (_win, r) => r,
   });
   const electron = {
+    safeStorage: {
+      isEncryptionAvailable: () => true,
+      encryptString: (value) => Buffer.from('protected:' + value),
+      decryptString: (value) => value.toString().slice('protected:'.length),
+    },
     app,
     BrowserWindow: Window,
     Tray,
@@ -90,11 +97,12 @@ function mainHarness(overrides = {}) {
   };
   const context = {
     __dirname: path.resolve('.'),
-    process: { env: {}, argv: [] },
+    process: { env: {}, argv: [], execPath: process.execPath },
     console,
     setInterval: () => 1,
     clearInterval() {},
     AbortController,
+    Buffer,
     require(name) {
       if (name === 'electron') return electron;
       if (name === './store')
@@ -122,6 +130,9 @@ function mainHarness(overrides = {}) {
   ready();
   return {
     window: windows[0],
+    windows,
+    handlers,
+    settings,
     sent,
     fullscreen(rect) {
       foreground = rect;
@@ -152,4 +163,33 @@ test('disabling fullscreen avoidance restores renderer hidden state', () => {
     .click({ checked: false });
   assert.equal(h.window.opacity, 1);
   assert.ok(h.sent.some(([name]) => name === 'window-shown'));
+});
+
+test('settings IPC restricts callers, persists preferences and never returns a saved key', () => {
+  const h = mainHarness();
+  h.menu()
+    .find((item) => item.label?.includes('偏好设置'))
+    .click();
+  const event = { sender: h.windows[1].webContents };
+  assert.throws(() => h.handlers.get('get-preferences')({ sender: {} }), /无权/);
+  const result = h.handlers.get('save-preferences')(event, {
+    proactiveEnabled: false,
+    llmBaseUrl: 'https://example.com/v1/',
+    llmModel: 'test-model',
+    apiKey: 'test-secret',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(h.settings.proactiveEnabled, false);
+  assert.equal(h.settings.llmBaseUrl, 'https://example.com/v1');
+  assert.notEqual(h.settings.llmApiKeyEncrypted, 'test-secret');
+  assert.equal(
+    JSON.stringify(h.handlers.get('get-preferences')(event)).includes('test-secret'),
+    false
+  );
+  const invalid = h.handlers.get('save-preferences')(event, {
+    llmBaseUrl: 'file:///etc',
+    llmModel: 'test',
+  });
+  assert.equal(invalid.ok, false);
+  assert.equal(h.settings.llmBaseUrl, 'https://example.com/v1');
 });

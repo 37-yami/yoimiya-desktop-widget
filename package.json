@@ -1,6 +1,6 @@
 {
   "name": "yoimiya-desktop-widget",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "宵宫桌面悬浮挂件 — Yoimiya Desktop Widget",
   "main": "main.js",
   "scripts": {
@@ -44,6 +44,11 @@
       "request.js",
       "widget.js",
       "fullscreen.js",
+      "preferences.js",
+      "speech-pipeline.js",
+      "settings.html",
+      "settings.js",
+      "settings-preload.js",
       "scripts/fullscreen-monitor.ps1",
       "yoimiya-widget.html",
       "yoimiya.gif",

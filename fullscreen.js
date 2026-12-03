@@ -1,5 +1,6 @@
 const { spawn } = require('child_process');
 const path = require('path');
+const fs = require('fs');
 
 /** Compare actual foreground bounds with display bounds, never the taskbar work area. */
 function coversDisplay(rect, display, tolerance = 3) {
@@ -32,18 +33,20 @@ function createFullscreenMonitor({
   return {
     start() {
       if (child || platform !== 'win32') return;
+      // Read through Electron's asar filesystem; PowerShell cannot open an asar path.
+      const source = fs.readFileSync(
+        path.join(__dirname, 'scripts', 'fullscreen-monitor.ps1'),
+        'utf8'
+      );
+      const command = `& { ${source} } -OwnerPid ${process.pid}`;
       const proc = spawnImpl(
         'powershell.exe',
         [
           '-NoLogo',
           '-NoProfile',
           '-NonInteractive',
-          '-ExecutionPolicy',
-          'Bypass',
-          '-File',
-          path.join(__dirname, 'scripts', 'fullscreen-monitor.ps1'),
-          '-OwnerPid',
-          String(process.pid),
+          '-EncodedCommand',
+          Buffer.from(command, 'utf16le').toString('base64'),
         ],
         { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }
       );

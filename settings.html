@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>宵宫 · 偏好设置</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#fff9f0;color:#493a33;font:14px/1.6 'Microsoft YaHei',sans-serif}
+    main{max-width:620px;margin:auto;padding:26px 30px}h1{font-size:25px;margin:0 0 4px}p{color:#877369;margin:0 0 20px}
+    fieldset{border:1px solid #edddcc;border-radius:14px;padding:18px;margin:20px 0;background:#fffdf9}legend{font-size:16px;font-weight:bold;color:#b55d34;padding:0 8px}
+    label{display:block;margin:10px 0}.row{display:flex;gap:20px}.row>label{flex:1}input:not([type=checkbox]){width:100%;padding:9px;border:1px solid #dec8b5;border-radius:7px;background:white;color:inherit}
+    input[type=checkbox]{accent-color:#d97642;margin-right:7px}small{display:block;color:#8e7c71;line-height:1.6}
+    button{border:0;border-radius:9px;padding:11px 20px;cursor:pointer;background:#e17d46;color:#fff;font:inherit;font-weight:bold}button.secondary{background:#f1e4d6;color:#765445}
+    footer{position:sticky;bottom:0;background:#fff9f0;padding:15px 0;display:flex;align-items:center;gap:12px}#status{flex:1;font-size:12px;color:#846455}input:focus{outline:2px solid #efad76}
+  </style>
+</head>
+<body><main>
+  <h1>一起把日常过得热闹一点 ✨</h1><p>调整宵宫的搭话、声音和 AI 连接。</p>
+  <form id="preferences">
+    <fieldset><legend>陪伴节奏</legend>
+      <label><input type="checkbox" id="proactiveEnabled">主动搭话与待机自言自语</label>
+      <div class="row"><label>电脑空闲多久后搭话（分钟）<input id="proactiveIdleMinutes" type="number" min="1" max="180"></label><label>两次主动搭话的间隔（分钟）<input id="proactiveCooldownMinutes" type="number" min="1" max="180"></label></div>
+      <label><input type="checkbox" id="quietHoursEnabled">在指定时段暂停主动搭话</label>
+      <div class="row"><label>开始时间（小时）<input id="quietStartHour" type="number" min="0" max="23"></label><label>结束时间（小时）<input id="quietEndHour" type="number" min="0" max="23"></label></div>
+      <small>支持跨午夜；开始与结束相同表示全天免打扰。主动点击互动仍然可用。</small>
+    </fieldset>
+    <fieldset><legend>AI 对话</legend>
+      <label>接口地址<input id="llmBaseUrl" type="url" required placeholder="https://api.deepseek.com"></label>
+      <label>模型名称<input id="llmModel" required maxlength="120"></label>
+      <label>API Key<input id="apiKey" type="password" autocomplete="new-password" placeholder="留空保留当前配置"></label>
+      <small id="connectionStatus"></small>
+      <small>新填入的 Key 使用 Windows 加密后保存。保存后即可在角色右键菜单开启 AI 对话。</small>
+      <button class="secondary" type="button" id="retry">重置连接状态</button>
+    </fieldset>
+    <fieldset><legend>回复声音</legend>
+      <label><input type="checkbox" id="systemVoiceEnabled">语音服务不可用时，使用系统中文声音朗读回复</label>
+      <small>系统声音朗读与回复一致的文字；它不是角色克隆音色。角色原声台词仍保留。</small>
+      <label>GPT-SoVITS 服务地址<input id="ttsBaseUrl" type="url" required></label>
+      <label>参考音频路径<input id="ttsRefAudioPath" placeholder="服务端可读取的 WAV 文件绝对路径"></label>
+      <label>参考音频对应文字<input id="ttsPromptText" placeholder="准确填写参考音频中说出的内容"></label>
+      <small>仅在已配置参考音频和对应文字时启用合成。服务需自行部署；配置完成后会逐句合成和播放。</small>
+    </fieldset>
+    <footer><span id="status" role="status" aria-live="polite">正在读取设置…</span><button type="submit">保存设置</button></footer>
+  </form>
+</main><script src="settings.js"></script></body></html>

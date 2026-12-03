@@ -64,6 +64,7 @@ async function renderer() {
     'onTtsAudio',
     'onProactiveTrigger',
     'onOpenVolumePanel',
+    'onPreferencesChanged',
   ]) {
     api[name] = (cb) => {
       const list = listeners.get(name) || [];
@@ -72,8 +73,22 @@ async function renderer() {
     };
   }
   let plays = 0;
+  const utterances = [];
   const context = {
-    window: { electronAPI: api, location: { href: 'file:///widget.html' } },
+    window: {
+      electronAPI: api,
+      location: { href: 'file:///widget.html' },
+      speechSynthesis: {
+        getVoices: () => [{ lang: 'zh-CN' }],
+        speak: (value) => utterances.push(value),
+        cancel() {},
+      },
+    },
+    SpeechSynthesisUtterance: class {
+      constructor(text) {
+        this.text = text;
+      }
+    },
     document: {
       getElementById: element,
       createElement: () => new Element(),
@@ -122,6 +137,7 @@ async function renderer() {
     click,
     complete: (value) => complete(value),
     plays: () => plays,
+    utterances,
   };
 }
 
@@ -164,4 +180,41 @@ test('mute immediately suppresses a pending TTS result', async () => {
   await Promise.resolve();
   for (const t of [...r.timers.values()]) if (t.ms === 4000) t.cb();
   assert.equal(r.plays(), 0);
+});
+
+test('system speech reads actual sentences sequentially and cancels queued speech on hide', async () => {
+  const r = await renderer();
+  r.click();
+  const requestId = r.calls[0];
+  r.emit('onTtsAudio', { requestId, text: '第一句', audio: null });
+  r.emit('onTtsAudio', { requestId, text: '第二句', audio: null });
+  assert.equal(r.utterances.length, 1);
+  assert.equal(r.utterances[0].text, '第一句');
+  r.utterances[0].onend();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(r.utterances.length, 2);
+  assert.equal(r.utterances[1].text, '第二句');
+  r.emit('onTtsAudio', { requestId, text: '第三句', audio: null });
+  r.emit('onWindowHidden');
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(r.utterances.length, 2);
+});
+
+test('proactive off and all-day quiet hours both suppress automatic requests', async () => {
+  const r = await renderer();
+  r.emit('onPreferencesChanged', { proactiveEnabled: false });
+  r.emit('onProactiveTrigger', { kind: 'idle' });
+  assert.equal(r.calls.length, 0);
+  r.emit('onPreferencesChanged', {
+    proactiveEnabled: true,
+    quietHoursEnabled: true,
+    quietStartHour: 0,
+    quietEndHour: 0,
+  });
+  r.emit('onProactiveTrigger', { kind: 'idle' });
+  assert.equal(r.calls.length, 0);
+  r.click();
+  assert.equal(r.calls.length, 1, 'manual interaction remains available');
 });

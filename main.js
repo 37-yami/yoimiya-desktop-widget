@@ -26,6 +26,7 @@ const {
   ipcMain,
   nativeImage,
   powerMonitor,
+  safeStorage,
 } = require('electron');
 const path = require('path');
 const { clearRunAsNode, isDevMode } = require('./env');
@@ -44,6 +45,13 @@ const { initStore, getSetting, setSetting } = require('./store');
 const { buildCharacterPack, registerCharacterIpc, normalizeSpriteMode } = require('./character');
 const { loadLlmConfig, chatComplete, parseLlmJson, TextFieldStreamer } = require('./llm');
 const { checkTtsHealth, ttsLocal } = require('./tts');
+const { createSpeechPipeline } = require('./speech-pipeline');
+const {
+  DEFAULT_PREFERENCES,
+  sanitizePreferences,
+  isQuietHour,
+  validBaseUrl,
+} = require('./preferences');
 const { coversDisplay, createFullscreenMonitor } = require('./fullscreen');
 
 // 设置持久化（electron-store，写入 userData/widget-settings.json）
@@ -84,6 +92,70 @@ function setSpriteMode(mode) {
 // ============================================================
 let mainWindow = null;
 let tray = null;
+let settingsWindow = null;
+
+function getPreferences() {
+  return sanitizePreferences(
+    Object.fromEntries(Object.keys(DEFAULT_PREFERENCES).map((key) => [key, getSetting(key)]))
+  );
+}
+
+function loadRuntimeLlmConfig() {
+  const directory =
+    process.env.PORTABLE_EXECUTABLE_DIR ||
+    (app.isPackaged ? path.dirname(process.execPath) : __dirname);
+  const config = loadLlmConfig(process.env, path.join(directory, '.env.local'));
+  const encrypted = getSetting('llmApiKeyEncrypted');
+  if (encrypted) {
+    try {
+      config.apiKey = safeStorage.decryptString(Buffer.from(encrypted, 'base64'));
+    } catch (_) {
+      console.warn('保存的 API Key 无法解密，请在设置中重新填写');
+    }
+  }
+  config.baseUrl = getSetting('llmBaseUrl') || config.baseUrl;
+  config.model = getSetting('llmModel') || config.model;
+  config.enabled = Boolean(config.apiKey);
+  return config;
+}
+
+function publicPreferences() {
+  return {
+    ...getPreferences(),
+    llmBaseUrl: llmConfig.baseUrl,
+    llmModel: llmConfig.model,
+    apiKeyConfigured: llmConfig.enabled,
+    aiSuspended: llmSuspended,
+  };
+}
+
+function openSettings() {
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    settingsWindow.show();
+    settingsWindow.focus();
+    return;
+  }
+  settingsWindow = new BrowserWindow({
+    width: 660,
+    height: 780,
+    minWidth: 540,
+    minHeight: 500,
+    title: '宵宫 · 偏好设置',
+    autoHideMenuBar: true,
+    backgroundColor: '#fff9f0',
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      preload: path.join(__dirname, 'settings-preload.js'),
+    },
+  });
+  settingsWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  settingsWindow.webContents.on('will-navigate', (event) => event.preventDefault());
+  settingsWindow.loadFile('settings.html');
+  settingsWindow.on('closed', () => {
+    settingsWindow = null;
+  });
+}
 
 // 菜单可切换的状态（与渲染进程通过 IPC 同步；初始值从持久化设置恢复）
 let soundEnabled = getSetting('soundEnabled'); // 音效开关
@@ -111,7 +183,7 @@ let dragState = null; // { startCursor: {x, y}, startWindow: [x, y] }
 // 🤖 LLM 对话状态（P1-A3/A4：DeepSeek 流式管线）
 // ============================================================
 let aiChatEnabled = getSetting('aiChatEnabled');
-const llmConfig = loadLlmConfig(); // .env.local / 环境变量
+let llmConfig = loadLlmConfig(); // .env.local / 环境变量
 let llmFailCount = 0;
 let llmSuspended = false; // 连续失败 ≥3 次后本次运行期内停用（如 401/断网），避免每次点击都打一次失败请求
 let activeReply = null;
@@ -129,7 +201,7 @@ function llmAvailable() {
  * 调用 LLM 生成回复；流式增量经 TextFieldStreamer 切句后
  * 即时推送给渲染进程（第一句话不必等整个 JSON 收完）。
  */
-async function runLlmReply(userText, request) {
+async function runLlmReply(userText, request, onSentence = () => {}) {
   if (!llmAvailable()) throw new Error('LLM 未启用（无 key 或已因连续失败停用）');
   const streamer = new TextFieldStreamer();
   const sendSentence = (s) => {
@@ -140,6 +212,7 @@ async function runLlmReply(userText, request) {
       !mainWindow.isDestroyed()
     ) {
       mainWindow.webContents.send('llm-sentence', { requestId: request.id, sentence: s });
+      onSentence(s);
     }
   };
   try {
@@ -313,6 +386,10 @@ function buildContextMenu() {
       },
     },
     {
+      label: '⚙️ 偏好设置（AI / 声音 / 免打扰）',
+      click: openSettings,
+    },
+    {
       label: '🔄 重新连接 AI',
       enabled: llmConfig.enabled,
       click: () => {
@@ -389,6 +466,7 @@ function checkFullscreenOnce() {
       mainWindow.setAlwaysOnTop(false);
       mainWindow.setOpacity(0);
       mainWindow.setIgnoreMouseEvents(true); // 不带 forward：隐形期间不接收任何鼠标事件
+      stopInertia();
       cancelAiReply();
       // 通知渲染层进入"隐藏"状态（暂停音频/抑制系统台词与主动搭话外放）
       mainWindow.webContents.send('window-hidden');
@@ -525,6 +603,10 @@ function createTray() {
       },
       { type: 'separator' },
       {
+        label: '⚙️ 偏好设置',
+        click: openSettings,
+      },
+      {
         label: '❌ 关闭挂件',
         click: () => app.quit(),
       },
@@ -579,36 +661,33 @@ function showWindowFromTray() {
 // ============================================================
 let proactiveTimer = null;
 let lastProactiveAt = 0;
-const PROACTIVE_COOLDOWN_MS = 20 * 60 * 1000;
-const PROACTIVE_IDLE_THRESHOLD_MIN = 15;
 
 function startProactiveScheduler() {
   if (proactiveTimer) return;
-  proactiveTimer = setInterval(
-    () => {
-      if (!mainWindow || mainWindow.isDestroyed() || hiddenManually) return;
-      if (fullscreenHidden || mousePassthroughLocked) return; // 全屏隐形期间保持完全退场（不出声不冒泡）
-      const now = Date.now();
-      if (now - lastProactiveAt < PROACTIVE_COOLDOWN_MS) return;
+  proactiveTimer = setInterval(() => {
+    if (!mainWindow || mainWindow.isDestroyed() || hiddenManually) return;
+    if (fullscreenHidden || mousePassthroughLocked) return; // 全屏隐形期间保持完全退场（不出声不冒泡）
+    const preferences = getPreferences();
+    if (!preferences.proactiveEnabled || isQuietHour(preferences)) return;
+    const now = Date.now();
+    if (now - lastProactiveAt < preferences.proactiveCooldownMinutes * 60000) return;
 
-      let idleSeconds;
-      try {
-        idleSeconds = powerMonitor.getSystemIdleTime();
-      } catch (_) {
-        return;
-      }
-      const idleMinutes = Math.floor(idleSeconds / 60);
-      if (idleMinutes < PROACTIVE_IDLE_THRESHOLD_MIN) return;
+    let idleSeconds;
+    try {
+      idleSeconds = powerMonitor.getSystemIdleTime();
+    } catch (_) {
+      return;
+    }
+    const idleMinutes = Math.floor(idleSeconds / 60);
+    if (idleMinutes < preferences.proactiveIdleMinutes) return;
 
-      lastProactiveAt = now;
-      mainWindow.webContents.send('proactive-trigger', {
-        kind: 'idle',
-        idleMinutes,
-        hour: new Date().getHours(),
-      });
-    },
-    5 * 60 * 1000
-  ); // 每 5 分钟评估一次
+    lastProactiveAt = now;
+    mainWindow.webContents.send('proactive-trigger', {
+      kind: 'idle',
+      idleMinutes,
+      hour: new Date().getHours(),
+    });
+  }, 30 * 1000);
 }
 
 function stopProactiveScheduler() {
@@ -677,6 +756,8 @@ function createWindow() {
   });
 
   mainWindow.loadFile('yoimiya-widget.html');
+  mainWindow.webContents.on('did-start-loading', cancelAiReply);
+  mainWindow.webContents.on('render-process-gone', cancelAiReply);
 
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
@@ -726,6 +807,7 @@ if (!gotTheLock) {
   });
 
   app.whenReady().then(() => {
+    llmConfig = loadRuntimeLlmConfig();
     createWindow();
     createTray();
     startFullscreenPolling(); // 默认开启全屏检测
@@ -776,6 +858,7 @@ ipcMain.handle('get-settings', () => {
     volume: getSetting('volume'),
     aiChatEnabled: aiChatEnabled && llmAvailable(),
     spriteMode,
+    preferences: getPreferences(),
   };
 });
 
@@ -794,40 +877,90 @@ ipcMain.handle('set-sprite-mode', (_event, mode) => setSpriteMode(mode));
 //              返回值 tts 字段标记 'pending'（等音频）/ 'local'（本地 MP3）
 // ============================================================
 ipcMain.on('cancel-ai-reply', () => cancelAiReply());
+ipcMain.handle('get-preferences', (event) => {
+  if (event.sender !== settingsWindow?.webContents) throw new Error('无权访问设置');
+  return publicPreferences();
+});
+ipcMain.handle('retry-ai', (event) => {
+  if (event.sender !== settingsWindow?.webContents) throw new Error('无权访问设置');
+  llmFailCount = 0;
+  llmSuspended = false;
+  mainWindow?.webContents.send('ai-chat-toggled', aiChatEnabled && llmAvailable());
+  return publicPreferences();
+});
+ipcMain.handle('save-preferences', (event, values) => {
+  if (event.sender !== settingsWindow?.webContents) throw new Error('无权修改设置');
+  try {
+    const preferences = sanitizePreferences(values);
+    const baseUrl = validBaseUrl(values.llmBaseUrl);
+    const model = String(values.llmModel || '')
+      .trim()
+      .slice(0, 120);
+    if (!model) throw new Error('请填写模型名称');
+    const key = String(values.apiKey || '').trim();
+    if (key && !safeStorage.isEncryptionAvailable())
+      throw new Error('Windows 加密服务不可用，无法保存 Key');
+    const encrypted = key ? safeStorage.encryptString(key).toString('base64') : null;
+    if (encrypted) setSetting('llmApiKeyEncrypted', encrypted);
+    setSetting('llmBaseUrl', baseUrl);
+    setSetting('llmModel', model);
+    for (const [name, value] of Object.entries(preferences)) setSetting(name, value);
+    cancelAiReply();
+    llmConfig = loadRuntimeLlmConfig();
+    llmFailCount = 0;
+    llmSuspended = false;
+    mainWindow?.webContents.send('preferences-changed', preferences);
+    mainWindow?.webContents.send('ai-chat-toggled', aiChatEnabled && llmAvailable());
+    return { ok: true, preferences: publicPreferences() };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
 ipcMain.handle('llm-chat', async (_event, userText, requestId) => {
   if (!aiChatEnabled || hiddenManually || fullscreenHidden) return { ok: false, cancelled: true };
   cancelAiReply();
   const request = { id: requestId, controller: new AbortController() };
   activeReply = request;
-  // 健康探测与 LLM 请求并行，不增加总时延
-  const ttsHealthP = checkTtsHealth().catch(() => false);
+  const preferences = getPreferences();
+  const configured = Boolean(preferences.ttsRefAudioPath && preferences.ttsPromptText);
+  const pipeline = createSpeechPipeline({
+    requestId,
+    canSend: () =>
+      activeReply === request &&
+      !request.controller.signal.aborted &&
+      !hiddenManually &&
+      !fullscreenHidden &&
+      mainWindow &&
+      !mainWindow.isDestroyed(),
+    canSpeak: () => soundEnabled,
+    health: configured
+      ? checkTtsHealth({ baseUrl: preferences.ttsBaseUrl }).catch(() => false)
+      : Promise.resolve(false),
+    synthesize: (text) =>
+      ttsLocal(text, {
+        baseUrl: preferences.ttsBaseUrl,
+        refAudioPath: preferences.ttsRefAudioPath,
+        promptText: preferences.ttsPromptText,
+        signal: request.controller.signal,
+      }),
+    send: (event) => mainWindow.webContents.send('tts-audio', event),
+  });
   try {
-    const reply = await runLlmReply(String(userText || '').slice(0, 300), request);
-    let tts = 'local';
-    if (soundEnabled && (await ttsHealthP)) {
-      try {
-        const wav = await ttsLocal(reply.text, {
-          emotion: reply.emotion,
-          signal: request.controller.signal,
-        });
-        if (
-          activeReply === request &&
-          soundEnabled &&
-          !request.controller.signal.aborted &&
-          mainWindow &&
-          !mainWindow.isDestroyed()
-        ) {
-          mainWindow.webContents.send('tts-audio', { requestId, audio: wav });
-          tts = 'pending';
-        }
-      } catch (err) {
-        console.warn('⚠️ TTS 合成失败，回落本地语音:', err.message);
-      }
-    }
+    const reply = await runLlmReply(String(userText || '').slice(0, 300), request, (text) =>
+      pipeline.push(text)
+    );
     if (request.controller.signal.aborted) return { ok: false, cancelled: true };
-    return { ok: true, ...reply, tts };
+    pipeline
+      .drain()
+      .catch(() => {})
+      .finally(() => {
+        if (activeReply === request) activeReply = null;
+      });
+    return { ok: true, ...reply, tts: 'stream' };
   } catch (err) {
-    return { ok: false, cancelled: request.controller.signal.aborted, error: err.message };
+    const cancelled = request.controller.signal.aborted;
+    request.controller.abort();
+    return { ok: false, cancelled, suspended: llmSuspended, error: err.message };
   }
 });
 

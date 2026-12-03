@@ -88,8 +88,17 @@ function parseLlmJson(text) {
   const start = text.indexOf('{');
   if (start !== -1) {
     let depth = 0;
+    let inString = false;
+    let escaped = false;
     for (let i = start; i < text.length; i++) {
-      if (text[i] === '{') depth++;
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (text[i] === '\\') escaped = true;
+        else if (text[i] === '"') inString = false;
+        continue;
+      }
+      if (text[i] === '"') inString = true;
+      else if (text[i] === '{') depth++;
       else if (text[i] === '}') {
         depth--;
         if (depth === 0) {

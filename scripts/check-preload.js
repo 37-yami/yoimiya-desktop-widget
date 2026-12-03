@@ -12,6 +12,8 @@
 
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
+const fs = require('fs');
+const { DEFAULT_PREFERENCES } = require('../preferences');
 const { registerCharacterIpc, buildCharacterPack } = require('../character');
 const { WIDGET_WIDTH, WIDGET_HEIGHT } = require('../config');
 
@@ -19,6 +21,10 @@ delete process.env.ELECTRON_RUN_AS_NODE;
 const ROOT = path.join(__dirname, '..');
 
 const failures = [];
+const watchdog = setTimeout(() => {
+  console.error('FAIL self-check timed out');
+  app.exit(1);
+}, 60000);
 const check = (ok, label, detail) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ' — ' + detail : ''}`);
   if (!ok) failures.push(label);
@@ -32,6 +38,19 @@ app.whenReady().then(async () => {
     volume: 100,
     aiChatEnabled: false,
   }));
+  const testPreferences = {
+    ...DEFAULT_PREFERENCES,
+    llmBaseUrl: 'https://example.com/v1',
+    llmModel: 'example-model',
+    apiKeyConfigured: false,
+  };
+  ipcMain.handle('get-preferences', () => testPreferences);
+  let settingsSaved = false;
+  ipcMain.handle('save-preferences', (_event, values) => {
+    settingsSaved = values.proactiveIdleMinutes === 12;
+    return { ok: true, preferences: { ...testPreferences, ...values, apiKey: undefined } };
+  });
+  ipcMain.handle('retry-ai', () => testPreferences);
   // 与 main.js 一致：创建窗口前注册 preload 要用的同步 IPC
   registerCharacterIpc(ipcMain, buildCharacterPack());
   ipcMain.on('get-sprite-mode', (event) => {
@@ -210,6 +229,46 @@ app.whenReady().then(async () => {
     console.log('INFO  情绪立绘集未安装：AI 形态不可用，仅原形态');
   }
 
+  const preferencesWindow = new BrowserWindow({
+    width: 660,
+    height: 780,
+    show: false,
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      preload: path.join(ROOT, 'settings-preload.js'),
+    },
+  });
+  await preferencesWindow.loadFile(path.join(ROOT, 'settings.html'));
+  const settingsInfo = await preferencesWindow.webContents.executeJavaScript(`(async () => {
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const model = document.getElementById('llmModel').value;
+    document.getElementById('proactiveIdleMinutes').value = 12;
+    document.getElementById('preferences').requestSubmit();
+    await new Promise(resolve => setTimeout(resolve, 200));
+    return { model, status: document.getElementById('status').textContent,
+      hasKey: document.getElementById('apiKey').value.length > 0, width: document.documentElement.scrollWidth };
+  })()`);
+  check(settingsInfo.model === 'example-model', '设置页加载和独立 preload 正常');
+  check(settingsSaved && settingsInfo.status.includes('已保存'), '设置页表单可保存');
+  check(!settingsInfo.hasKey, '设置页不回显 API Key');
+  check(settingsInfo.width <= 660, '设置页没有水平溢出');
+  const qaDir = path.join(ROOT, '.source-assets');
+  fs.mkdirSync(qaDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(qaDir, 'settings-preview.png'),
+    (await preferencesWindow.webContents.capturePage()).toPNG()
+  );
+  await win.webContents.executeJavaScript(
+    "window.__widget.applySpriteMode('ai');window.__widget.applyEmotion('happy','wave')"
+  );
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  fs.writeFileSync(
+    path.join(qaDir, 'widget-preview.png'),
+    (await win.webContents.capturePage()).toPNG()
+  );
+  preferencesWindow.destroy();
+  clearTimeout(watchdog);
   console.log(failures.length ? `\n✖ ${failures.length} 项失败` : '\n✔ preload 回归检查全部通过');
   app.exit(failures.length ? 1 : 0);
 });

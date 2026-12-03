@@ -62,6 +62,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ---- 查询初始状态（渲染进程主动调用） ----
   getSoundState: () => ipcRenderer.invoke('get-sound-state'),
   getSettings: () => ipcRenderer.invoke('get-settings'),
+  onPreferencesChanged: (callback) => {
+    ipcRenderer.on('preferences-changed', (_event, preferences) => callback(preferences));
+  },
 
   // ---- LLM 对话（P1：DeepSeek 流式） ----
   llmChat: (userText, requestId) => ipcRenderer.invoke('llm-chat', userText, requestId),

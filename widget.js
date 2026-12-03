@@ -7,6 +7,18 @@
   const bubbleText = document.getElementById('bubbleText');
   const sparkle = document.getElementById('sparkleBurst');
   const characterFrame = document.getElementById('characterFrame');
+  let preferences = { proactiveEnabled: true, systemVoiceEnabled: true };
+
+  function autoTalkAllowed() {
+    if (!preferences.proactiveEnabled) return false;
+    if (!preferences.quietHoursEnabled) return true;
+    const hour = new Date().getHours();
+    const start = preferences.quietStartHour,
+      end = preferences.quietEndHour;
+    const quiet =
+      start === end || (start < end ? hour >= start && hour < end : hour >= start || hour < end);
+    return !quiet;
+  }
 
   // ========================================================
   // 🔌 IPC 通信（Electron 桌面模式）
@@ -21,6 +33,11 @@
    *   ③ 'window-shown'  — 窗口被恢复显示
    */
   if (window.electronAPI) {
+    window.electronAPI.onPreferencesChanged?.((values) => {
+      preferences = values;
+      cancelAiRequest();
+      hideBubble();
+    });
     // ① 同步音效开关 + 音量等设置
     window.electronAPI
       .getSettings()
@@ -29,6 +46,7 @@
           isSoundEnabled = settings.soundEnabled;
           currentVolume = Number.isFinite(settings.volume) ? settings.volume / 100 : 1;
           aiChatEnabled = Boolean(settings.aiChatEnabled);
+          if (settings.preferences) preferences = settings.preferences;
         }
       })
       .catch(() => {
@@ -190,20 +208,29 @@
   /** 当前正在播放的 Audio 实例（避免快速连点时多个音频重叠） */
   let currentAudio = null;
   let audioCleanup = null;
+  let speechQueue = [];
+  let speechGeneration = 0;
+  let speechPumping = false;
+
+  function stopCurrentAudio() {
+    const cleanup = audioCleanup;
+    audioCleanup = null;
+    if (currentAudio) {
+      const audio = currentAudio;
+      currentAudio = null;
+      audio.pause();
+      audio.currentTime = 0;
+      activeAudioRefs.delete(audio);
+    }
+    cleanup?.();
+  }
 
   function stopAudio() {
-    if (currentAudio) {
-      currentAudio.pause();
-      currentAudio.currentTime = 0;
-      activeAudioRefs.delete(currentAudio);
-      currentAudio = null;
-    }
-    audioCleanup?.();
-    audioCleanup = null;
-    clearTimeout(ttsWaitTimer);
-    ttsWaitTimer = null;
-    lastTtsAudio = null;
-    ttsPlaying = false;
+    speechGeneration++;
+    speechQueue = [];
+    speechPumping = false;
+    stopCurrentAudio();
+    window.speechSynthesis?.cancel();
   }
 
   /**
@@ -245,12 +272,13 @@
 
     try {
       // ---- 创建 Audio 实例并加入引用池 ----
-      currentAudio = new Audio(audioPath);
-      currentAudio.volume = currentVolume; // 应用持久化音量
-      activeAudioRefs.add(currentAudio); // 防止 GC 误清理
+      const audio = new Audio(audioPath);
+      currentAudio = audio;
+      audio.volume = currentVolume;
+      activeAudioRefs.add(audio);
 
       // ---- 错误处理：文件不存在或无法解码 ----
-      currentAudio.addEventListener('error', () => {
+      audio.addEventListener('error', () => {
         console.warn(
           `⚠️ 音频文件未找到或无法播放: ${audioPath}\n` +
             `   请确认：\n` +
@@ -258,18 +286,18 @@
             `   ② manifest.json 的 voices 与 lines 一一对应\n` +
             `   ③ 如暂无音频，请在右键菜单中关闭「开启音效」`
         );
-        activeAudioRefs.delete(currentAudio); // 出错也清理
-        currentAudio = null;
+        activeAudioRefs.delete(audio);
+        if (currentAudio === audio) currentAudio = null;
       });
 
       // ---- 播放完毕后自动清理引用 ----
-      currentAudio.addEventListener('ended', () => {
-        activeAudioRefs.delete(currentAudio); // 从引用池移除
-        currentAudio = null;
+      audio.addEventListener('ended', () => {
+        activeAudioRefs.delete(audio);
+        if (currentAudio === audio) currentAudio = null;
       });
 
       // ---- 开始播放 ----
-      const playPromise = currentAudio.play();
+      const playPromise = audio.play();
 
       // play() 返回 Promise；浏览器可能因自动播放策略而 reject
       if (playPromise !== undefined) {
@@ -279,8 +307,8 @@
               `   原因：${err.message}\n` +
               `   提示：用户需要先与页面交互（点击一次），浏览器才允许播放音频`
           );
-          activeAudioRefs.delete(currentAudio);
-          currentAudio = null;
+          activeAudioRefs.delete(audio);
+          if (currentAudio === audio) currentAudio = null;
         });
       }
     } catch (err) {
@@ -549,6 +577,8 @@
       if (!result || !result.ok) {
         if (result?.cancelled) return;
         console.warn('⚠️ LLM 失败，回落本地台词：', result && result.error);
+        cancelAiRequest();
+        if (result?.suspended) aiChatEnabled = false;
         showBubble(); // 本地台词 + 本地语音兜底
         return;
       }
@@ -562,28 +592,12 @@
       // 🎭 情绪-动作联动（P1-C）：LLM 的 emotion/motion 驱动外观
       applyEmotion(result.emotion, result.motion);
 
-      // ---- 语音：TTS pending（等 wav 下发）/ local（随机本地 MP3 占位） ----
-      if (result.tts === 'pending') {
-        if (lastTtsAudio) {
-          const wav = lastTtsAudio;
-          lastTtsAudio = null;
-          playTtsBuffer(wav);
-        } else {
-          // wav 还在路上：限时等待，超时回落本地语音
-          ttsWaitTimer = setTimeout(() => {
-            ttsWaitTimer = null;
-            if (!ttsPlaying) {
-              playAudioForMessage(Math.floor(Math.random() * MESSAGES.length));
-            }
-          }, TTS_WAIT_MS);
-        }
-      } else {
-        playAudioForMessage(Math.floor(Math.random() * MESSAGES.length));
-      }
+      // Audio arrives independently, sentence by sentence, with the same request id.
       resetAutoHideTimer();
     } catch (err) {
       if (requestId !== aiRequestId || widgetHidden || !aiChatEnabled) return;
       console.warn('⚠️ llmChat 调用异常，回落本地台词：', err.message);
+      cancelAiRequest();
       showBubble();
     } finally {
       if (requestId === aiRequestId) aiBusy = false;
@@ -594,54 +608,109 @@
   // 🗣️ TTS 播放（P1-A1/A5：GPT-SoVITS wav + 口型同步 PoC）
   // ========================================================
 
-  /** 最近收到的 TTS wav（事件可能先于 llm-chat 返回值到达） */
-  let lastTtsAudio = null;
-  let ttsWaitTimer = null;
-  let ttsPlaying = false;
-  const TTS_WAIT_MS = 4000;
-
   // 口型变换作用于容器 .character-inner（不与立绘层、呼吸层各自的变换冲突）
   const characterImg = characterInner;
 
   /** 播放主进程下发的 TTS wav Buffer（IPC 传输后为 Uint8Array） */
   function playTtsBuffer(wavBuffer) {
-    if (!isSoundEnabled || widgetHidden || !aiChatEnabled) return;
-    try {
-      // 停掉当前本地语音
-      stopAudio();
-      const blob = new Blob([wavBuffer], { type: 'audio/wav' });
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      audio.volume = currentVolume;
-      activeAudioRefs.add(audio);
-      currentAudio = audio;
-      ttsPlaying = true;
+    if (!isSoundEnabled || widgetHidden || !aiChatEnabled) return Promise.resolve(false);
+    stopCurrentAudio();
+    return new Promise((resolve) => {
+      let url = null;
+      let audio = null;
       let cleaned = false;
       let stopLipSync = () => {};
-      const cleanup = () => {
+      const watchdog = setTimeout(() => cleanup(false), 45000);
+      const cleanup = (played) => {
         if (cleaned) return;
         cleaned = true;
+        clearTimeout(watchdog);
         stopLipSync();
-        URL.revokeObjectURL(url);
-        activeAudioRefs.delete(audio);
+        if (url) URL.revokeObjectURL(url);
+        if (audio) activeAudioRefs.delete(audio);
         if (currentAudio === audio) currentAudio = null;
-        ttsPlaying = false;
-        if (audioCleanup === cleanup) audioCleanup = null;
+        if (audioCleanup === cancel) audioCleanup = null;
+        if (!played) audio?.pause();
+        resolve(played);
       };
-      audioCleanup = cleanup;
-      audio.addEventListener('ended', cleanup, { once: true });
-      audio.addEventListener('error', cleanup, { once: true });
-      audio.addEventListener('pause', cleanup, { once: true });
-      const playPromise = audio.play();
-      if (playPromise)
-        playPromise.catch((err) => {
-          console.warn('⚠️ TTS 播放被阻止:', err.message);
-          cleanup();
-        });
-      stopLipSync = attachLipSync(audio) || (() => {});
-    } catch (err) {
-      console.warn('⚠️ TTS Buffer 播放失败:', err.message);
-      ttsPlaying = false;
+      const cancel = () => cleanup(false);
+      try {
+        url = URL.createObjectURL(new Blob([wavBuffer], { type: 'audio/wav' }));
+        audio = new Audio(url);
+        audio.volume = currentVolume;
+        activeAudioRefs.add(audio);
+        currentAudio = audio;
+        audioCleanup = cancel;
+        audio.addEventListener('ended', () => cleanup(true), { once: true });
+        audio.addEventListener('error', cancel, { once: true });
+        audio.addEventListener('pause', cancel, { once: true });
+        const playPromise = audio.play();
+        if (playPromise) playPromise.catch(() => cleanup(false));
+        stopLipSync = attachLipSync(audio) || (() => {});
+      } catch (err) {
+        console.warn('⚠️ TTS Buffer 播放失败:', err.message);
+        cleanup(false);
+      }
+    });
+  }
+
+  function speakSystem(text) {
+    if (
+      !preferences.systemVoiceEnabled ||
+      !window.speechSynthesis ||
+      !isSoundEnabled ||
+      widgetHidden ||
+      !aiChatEnabled
+    )
+      return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'zh-CN';
+      utterance.volume = currentVolume;
+      utterance.rate = 1.05;
+      const voice = window.speechSynthesis.getVoices().find((v) => /^zh/i.test(v.lang));
+      if (voice) utterance.voice = voice;
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(watchdog);
+        if (audioCleanup === cancel) audioCleanup = null;
+        resolve(true);
+      };
+      const cancel = () => {
+        finish();
+        window.speechSynthesis.cancel();
+      };
+      const watchdog = setTimeout(cancel, 45000);
+      audioCleanup = cancel;
+      utterance.onend = finish;
+      utterance.onerror = finish;
+      try {
+        window.speechSynthesis.speak(utterance);
+        pulseTalking();
+      } catch (_) {
+        finish();
+      }
+    });
+  }
+
+  async function pumpSpeechQueue() {
+    if (speechPumping) return;
+    const generation = speechGeneration;
+    speechPumping = true;
+    try {
+      while (speechQueue.length && generation === speechGeneration) {
+        const event = speechQueue.shift();
+        if (widgetHidden || !isSoundEnabled || !aiChatEnabled || event.requestId !== aiRequestId)
+          continue;
+        const played = event.audio ? await playTtsBuffer(event.audio) : false;
+        if (!played && generation === speechGeneration) await speakSystem(event.text);
+      }
+    } catch (error) {
+      console.warn('语音播放失败:', error.message);
+    } finally {
+      if (generation === speechGeneration) speechPumping = false;
     }
   }
 
@@ -685,15 +754,8 @@
     window.electronAPI.onTtsAudio((event) => {
       if (event.requestId !== aiRequestId || widgetHidden || !aiChatEnabled || !isSoundEnabled)
         return;
-      const wavBuffer = event.audio;
-      if (ttsWaitTimer) {
-        clearTimeout(ttsWaitTimer);
-        ttsWaitTimer = null;
-        lastTtsAudio = null;
-        playTtsBuffer(wavBuffer);
-      } else {
-        lastTtsAudio = wavBuffer;
-      }
+      speechQueue.push(event);
+      pumpSpeechQueue();
     });
   }
 
@@ -723,7 +785,7 @@
 
   if (window.electronAPI && window.electronAPI.onProactiveTrigger) {
     window.electronAPI.onProactiveTrigger((info) => {
-      if (aiBusy || widgetHidden) return;
+      if (aiBusy || widgetHidden || !autoTalkAllowed()) return;
       if (aiChatEnabled && window.electronAPI.llmChat) {
         requestAiReply(buildProactiveContext(info));
       } else {
@@ -877,6 +939,11 @@
     getPose: () => currentPose,
     getMode: () => spriteMode,
     getEmotion: () => currentEmotion,
+    getAudioState: () => ({
+      active: activeAudioRefs.size,
+      queued: speechQueue.length,
+      pumping: speechPumping,
+    }),
   };
 
   // ========================================================
@@ -1003,12 +1070,13 @@
 
   /** 系统台词：先按该条自带的情绪联动（立绘 / 气泡 / 动作），再显示气泡 */
   function showSystemBubbleWithEmotion(entry) {
-    if (!entry || widgetHidden || aiBusy) return;
+    if (!entry || widgetHidden || aiBusy || !autoTalkAllowed()) return;
     applyEmotion(entry.emotion, entry.motion || null);
     showSystemBubble(entry.text);
   }
 
   setInterval(() => {
+    if (widgetHidden || aiBusy || !autoTalkAllowed()) return;
     const now = Date.now();
     const d = new Date();
     const idleMs = now - lastInteractAt;
