@@ -12,6 +12,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { requestDeadline } = require('./request');
 
 const EMOTIONS = ['happy', 'shy', 'sad', 'excited', 'sleepy'];
 const MOTIONS = ['idle', 'wave', 'jump', 'laugh'];
@@ -60,8 +61,11 @@ function loadLlmConfig(env = process.env, envFile = path.join(__dirname, '.env.l
   const apiKey = env.DEEPSEEK_API_KEY || fileEnv.DEEPSEEK_API_KEY || '';
   // 默认 deepseek-flash：官方接口实测支持（deepseek-chat 已不存在，见 docs/poc/A3）
   const model = env.DEEPSEEK_MODEL || fileEnv.DEEPSEEK_MODEL || 'deepseek-flash';
-  const baseUrl = (env.DEEPSEEK_BASE_URL || fileEnv.DEEPSEEK_BASE_URL || 'https://api.deepseek.com')
-    .replace(/\/+$/, '');
+  const baseUrl = (
+    env.DEEPSEEK_BASE_URL ||
+    fileEnv.DEEPSEEK_BASE_URL ||
+    'https://api.deepseek.com'
+  ).replace(/\/+$/, '');
   return { apiKey, model, baseUrl, enabled: Boolean(apiKey) };
 }
 
@@ -154,13 +158,14 @@ class SentenceSplitter {
  * 边收 SSE 增量边找 "text":"..."，字段内容一到标点就切句产出，
  * 使第一句话先于整个 JSON 收完即可送 TTS（A4 流式管线核心）。
  *
- * 已知限制：不处理 text 值内的转义引号（中文台词场景几乎不出现）。
+ * 保留跨包转义状态，正确解码引号、反斜杠、换行及 Unicode 转义。
  */
 class TextFieldStreamer {
   constructor() {
     this.buf = '';
     this.started = false;
     this.done = false;
+    this.escape = '';
     this.splitter = new SentenceSplitter();
   }
 
@@ -179,16 +184,31 @@ class TextFieldStreamer {
       this.buf = this.buf.slice(m.index + m[0].length);
     }
 
-    const end = this.buf.indexOf('"');
-    if (end !== -1) {
-      const text = this.buf.slice(0, end);
-      this.buf = '';
-      this.done = true;
-      return [...this.splitter.feed(text), ...this.splitter.flush()];
+    let decoded = '';
+    for (const ch of this.buf) {
+      if (this.escape) {
+        this.escape += ch;
+        if (this.escape === '\\u' || (this.escape.startsWith('\\u') && this.escape.length < 6)) {
+          continue;
+        }
+        try {
+          decoded += JSON.parse('"' + this.escape + '"');
+        } catch (_) {
+          /* invalid JSON */
+        }
+        this.escape = '';
+      } else if (ch === '\\') {
+        this.escape = '\\';
+      } else if (ch === '"') {
+        this.buf = '';
+        this.done = true;
+        return [...this.splitter.feed(decoded), ...this.splitter.flush()];
+      } else {
+        decoded += ch;
+      }
     }
-    const newChars = this.buf;
     this.buf = '';
-    return this.splitter.feed(newChars);
+    return this.splitter.feed(decoded);
   }
 
   /** 流结束仍未见到闭合引号：把已收到的内容作为尾句返回 */
@@ -210,63 +230,71 @@ class TextFieldStreamer {
  * @param {object} config loadLlmConfig() 的结果
  * @param {{userText: string, onDelta?: (s: string) => void, signal?: AbortSignal}} opts
  */
-async function chatComplete(config, { userText, onDelta, signal }) {
+async function chatComplete(
+  config,
+  { userText, onDelta, signal, timeoutMs = 30000, fetchImpl = fetch }
+) {
   if (!config.apiKey) throw new Error('未配置 DEEPSEEK_API_KEY（LLM 未启用）');
+  const deadline = requestDeadline(signal, timeoutMs);
+  try {
+    const res = await fetchImpl(`${config.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: config.model,
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: userText },
+        ],
+        stream: true,
+        max_tokens: 200,
+        temperature: 0.8,
+      }),
+      signal: deadline.signal,
+    });
 
-  const res = await fetch(`${config.baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${config.apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: config.model,
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: userText },
-      ],
-      stream: true,
-      max_tokens: 200,
-      temperature: 0.8,
-    }),
-    signal,
-  });
-
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`LLM HTTP ${res.status}: ${errText.slice(0, 200)}`);
-  }
-
-  // SSE 解析：行缓冲跨越 chunk 边界（一条 data: 可能被拆成两段网络包）
-  let full = '';
-  let lineBuf = '';
-  const decoder = new TextDecoder();
-  const handleLine = (line) => {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith('data:')) return;
-    const data = trimmed.slice(5).trim();
-    if (!data || data === '[DONE]') return;
-    try {
-      const json = JSON.parse(data);
-      const delta = json.choices?.[0]?.delta?.content || '';
-      if (delta) {
-        full += delta;
-        onDelta?.(delta);
-      }
-    } catch (_) {
-      // 半包/心跳行，忽略
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`LLM HTTP ${res.status}: ${errText.slice(0, 200)}`);
     }
-  };
 
-  for await (const chunk of res.body) {
-    lineBuf += decoder.decode(chunk, { stream: true });
-    const lines = lineBuf.split('\n');
-    lineBuf = lines.pop(); // 最后一段可能不完整，留到下一轮
-    for (const line of lines) handleLine(line);
+    // SSE 解析：行缓冲跨越 chunk 边界（一条 data: 可能被拆成两段网络包）
+    let full = '';
+    let lineBuf = '';
+    const decoder = new TextDecoder();
+    const handleLine = (line) => {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) return;
+      const data = trimmed.slice(5).trim();
+      if (!data || data === '[DONE]') return;
+      try {
+        const json = JSON.parse(data);
+        const delta = json.choices?.[0]?.delta?.content || '';
+        if (delta) {
+          full += delta;
+          onDelta?.(delta);
+        }
+      } catch (_) {
+        // 半包/心跳行，忽略
+      }
+    };
+
+    for await (const chunk of res.body) {
+      lineBuf += decoder.decode(chunk, { stream: true });
+      const lines = lineBuf.split('\n');
+      lineBuf = lines.pop(); // 最后一段可能不完整，留到下一轮
+      for (const line of lines) handleLine(line);
+    }
+    if (lineBuf) handleLine(lineBuf);
+
+    deadline.signal.throwIfAborted();
+    return full;
+  } finally {
+    deadline.dispose();
   }
-  if (lineBuf) handleLine(lineBuf);
-
-  return full;
 }
 
 module.exports = {

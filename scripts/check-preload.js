@@ -27,6 +27,11 @@ const check = (ok, label, detail) => {
 app.disableHardwareAcceleration();
 
 app.whenReady().then(async () => {
+  ipcMain.handle('get-settings', () => ({
+    soundEnabled: false,
+    volume: 100,
+    aiChatEnabled: false,
+  }));
   // 与 main.js 一致：创建窗口前注册 preload 要用的同步 IPC
   registerCharacterIpc(ipcMain, buildCharacterPack());
   ipcMain.on('get-sprite-mode', (event) => {

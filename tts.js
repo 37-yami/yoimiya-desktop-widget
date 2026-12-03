@@ -12,18 +12,13 @@
  */
 
 const DEFAULT_TTS_BASE_URL = 'http://127.0.0.1:9880';
+const { requestDeadline } = require('./request');
 
 /**
  * 组装 api_v2 /tts 请求体（参数速查见任务书 A1）。
  * ref_audio_path / prompt_text 由情绪桶推导，可显式覆盖。
  */
-function buildTtsPayload({
-  text,
-  emotion = 'happy',
-  refAudioPath,
-  promptText,
-  speedFactor = 1.0,
-}) {
+function buildTtsPayload({ text, emotion = 'happy', refAudioPath, promptText, speedFactor = 1.0 }) {
   return {
     text,
     text_lang: 'zh',
@@ -45,26 +40,40 @@ function buildTtsPayload({
  * @param {{baseUrl?: string, fetchImpl?: typeof fetch, ...payloadOpts}} opts
  */
 async function ttsLocal(text, opts = {}) {
-  const { baseUrl = DEFAULT_TTS_BASE_URL, fetchImpl = fetch, ...payloadOpts } = opts;
-  const res = await fetchImpl(`${baseUrl}/tts`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(buildTtsPayload({ text, ...payloadOpts })),
-  });
+  const {
+    baseUrl = DEFAULT_TTS_BASE_URL,
+    fetchImpl = fetch,
+    signal,
+    timeoutMs = 20000,
+    ...payloadOpts
+  } = opts;
+  const deadline = requestDeadline(signal, timeoutMs);
+  try {
+    const res = await fetchImpl(`${baseUrl}/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(buildTtsPayload({ text, ...payloadOpts })),
+      signal: deadline.signal,
+    });
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    let detail = errText.slice(0, 200);
-    try {
-      const json = JSON.parse(errText);
-      detail = json.message || JSON.stringify(json.data) || detail;
-    } catch (_) {
-      // 非 JSON 回包，保留原文
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      let detail = errText.slice(0, 200);
+      try {
+        const json = JSON.parse(errText);
+        detail = json.message || JSON.stringify(json.data) || detail;
+      } catch (_) {
+        // 非 JSON 回包，保留原文
+      }
+      throw new Error(`GPT-SoVITS ${res.status}: ${detail}`);
     }
-    throw new Error(`GPT-SoVITS ${res.status}: ${detail}`);
-  }
 
-  return Buffer.from(await res.arrayBuffer());
+    const buffer = Buffer.from(await res.arrayBuffer());
+    deadline.signal.throwIfAborted();
+    return buffer;
+  } finally {
+    deadline.dispose();
+  }
 }
 
 /**

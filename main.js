@@ -44,6 +44,7 @@ const { initStore, getSetting, setSetting } = require('./store');
 const { buildCharacterPack, registerCharacterIpc, normalizeSpriteMode } = require('./character');
 const { loadLlmConfig, chatComplete, parseLlmJson, TextFieldStreamer } = require('./llm');
 const { checkTtsHealth, ttsLocal } = require('./tts');
+const { coversDisplay, createFullscreenMonitor } = require('./fullscreen');
 
 // 设置持久化（electron-store，写入 userData/widget-settings.json）
 initStore();
@@ -93,6 +94,7 @@ let hiddenManually = false; // 用户手动隐藏（用于区分自动隐藏）
 // 全屏检测防抖
 let fullscreenCounter = 0;
 let fullscreenPollTimer = null;
+const fullscreenMonitor = createFullscreenMonitor({ onChange: checkFullscreenOnce });
 
 // 全屏隐藏是否正在生效（状态标记，避免每轮轮询重复设置窗口属性）
 let fullscreenHidden = false;
@@ -112,6 +114,12 @@ let aiChatEnabled = getSetting('aiChatEnabled');
 const llmConfig = loadLlmConfig(); // .env.local / 环境变量
 let llmFailCount = 0;
 let llmSuspended = false; // 连续失败 ≥3 次后本次运行期内停用（如 401/断网），避免每次点击都打一次失败请求
+let activeReply = null;
+
+function cancelAiReply() {
+  activeReply?.controller.abort();
+  activeReply = null;
+}
 
 function llmAvailable() {
   return llmConfig.enabled && !llmSuspended;
@@ -121,17 +129,23 @@ function llmAvailable() {
  * 调用 LLM 生成回复；流式增量经 TextFieldStreamer 切句后
  * 即时推送给渲染进程（第一句话不必等整个 JSON 收完）。
  */
-async function runLlmReply(userText) {
+async function runLlmReply(userText, request) {
   if (!llmAvailable()) throw new Error('LLM 未启用（无 key 或已因连续失败停用）');
   const streamer = new TextFieldStreamer();
   const sendSentence = (s) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('llm-sentence', s);
+    if (
+      activeReply === request &&
+      !request.controller.signal.aborted &&
+      mainWindow &&
+      !mainWindow.isDestroyed()
+    ) {
+      mainWindow.webContents.send('llm-sentence', { requestId: request.id, sentence: s });
     }
   };
   try {
     const full = await chatComplete(llmConfig, {
       userText,
+      signal: request.controller.signal,
       onDelta: (delta) => {
         for (const s of streamer.feed(delta)) sendSentence(s);
       },
@@ -142,6 +156,7 @@ async function runLlmReply(userText) {
     llmFailCount = 0;
     return parsed;
   } catch (err) {
+    if (request.controller.signal.aborted) throw err;
     llmFailCount += 1;
     if (llmFailCount >= 3 && !llmSuspended) {
       llmSuspended = true;
@@ -224,6 +239,7 @@ function buildContextMenu() {
             }
             mainWindow.setOpacity(1);
             if (alwaysOnTop) mainWindow.setAlwaysOnTop(true, 'screen-saver');
+            mainWindow.webContents.send('window-shown');
           }
         }
       },
@@ -289,10 +305,20 @@ function buildContextMenu() {
       enabled: llmAvailable(),
       click: (menuItem) => {
         aiChatEnabled = menuItem.checked;
+        if (!aiChatEnabled) cancelAiReply();
         setSetting('aiChatEnabled', aiChatEnabled); // 💾 持久化
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('ai-chat-toggled', aiChatEnabled);
         }
+      },
+    },
+    {
+      label: '🔄 重新连接 AI',
+      enabled: llmConfig.enabled,
+      click: () => {
+        llmFailCount = 0;
+        llmSuspended = false;
+        mainWindow?.webContents.send('ai-chat-toggled', aiChatEnabled);
       },
     },
     ...devMenuItems(),
@@ -309,33 +335,14 @@ function buildContextMenu() {
 // 🖥️ 全屏检测（轮询 screen 模块）
 // ============================================================
 
-/**
- * 检测挂件所在显示器是否有应用占据全屏。
- *
- * 原理：比较该显示器的物理分辨率与可用工作区大小。
- * 全屏应用会覆盖 Windows 任务栏 → workAreaSize ≈ size。
- * 阈值 10px：足够窄的任务栏也能被检测到。
- *
- * ⚠️ 只检测挂件所在的显示器（而非所有显示器）：
- *   多显示器下若系统设置"任务栏仅主屏显示"，副屏的
- *   workArea 恒等于 size，检测所有屏幕会永久误判为全屏，
- *   导致挂件永远隐藏不可见。
- *
- * 注意：如果系统设置了"自动隐藏任务栏"，workArea 始终等于 size，
- * 此检测会一直返回 true。此时请用右键菜单"暂时隐藏"手动控制。
- */
+/** Compare the foreground Win32 window with the widget display in DIP coordinates. */
 function isFullscreenAppActive() {
   try {
     if (!mainWindow || mainWindow.isDestroyed()) return false;
     const display = screen.getDisplayMatching(mainWindow.getBounds());
-    const { width: sw, height: sh } = display.size;
-    const { width: ww, height: wh } = display.workAreaSize;
-    // 阈值 10px —— 任务栏最小高度约 22px（小图标模式），
-    // 全屏应用覆盖任务栏后 workArea 会趋近于 size
-    if (sh - wh < 10 && sw - ww < 10) {
-      return true;
-    }
-    return false;
+    const rect = fullscreenMonitor.getBounds();
+    if (!rect) return false;
+    return coversDisplay(screen.screenToDipRect(null, rect), display.bounds);
   } catch (_) {
     return false;
   }
@@ -382,6 +389,7 @@ function checkFullscreenOnce() {
       mainWindow.setAlwaysOnTop(false);
       mainWindow.setOpacity(0);
       mainWindow.setIgnoreMouseEvents(true); // 不带 forward：隐形期间不接收任何鼠标事件
+      cancelAiReply();
       // 通知渲染层进入"隐藏"状态（暂停音频/抑制系统台词与主动搭话外放）
       mainWindow.webContents.send('window-hidden');
     }
@@ -403,7 +411,8 @@ function checkFullscreenOnce() {
 }
 
 function startFullscreenPolling() {
-  if (fullscreenPollTimer) return;
+  if (fullscreenPollTimer || !autoHideOnFullscreen) return;
+  fullscreenMonitor.start();
 
   fullscreenPollTimer = setInterval(checkFullscreenOnce, FULLSCREEN_POLL_INTERVAL);
 
@@ -416,14 +425,15 @@ function startFullscreenPolling() {
 }
 
 function stopFullscreenPolling() {
+  fullscreenMonitor.stop();
   if (fullscreenPollTimer) {
     clearInterval(fullscreenPollTimer);
     fullscreenPollTimer = null;
   }
-  screen.removeAllListeners('display-metrics-changed');
+  screen.removeListener('display-metrics-changed', checkFullscreenOnce);
   if (powerMonitor) {
-    powerMonitor.removeAllListeners('resume');
-    powerMonitor.removeAllListeners('unlock-screen');
+    powerMonitor.removeListener('resume', checkFullscreenOnce);
+    powerMonitor.removeListener('unlock-screen', checkFullscreenOnce);
   }
   fullscreenCounter = 0;
 }
@@ -456,8 +466,10 @@ function clampToWorkArea(x, y) {
 /** 将挂件重置到主显示器右下角默认位置（挂件"丢失"时的找回手段） */
 function resetWidgetPosition() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const { width: sw, height: sh } = screen.getPrimaryDisplay().workArea;
-  mainWindow.setPosition(sw - WIDGET_WIDTH - EDGE_RIGHT, sh - WIDGET_HEIGHT - EDGE_BOTTOM);
+  const { x, y, width: sw, height: sh } = screen.getPrimaryDisplay().workArea;
+  mainWindow.setPosition(
+    ...clampToWorkArea(x + sw - WIDGET_WIDTH - EDGE_RIGHT, y + sh - WIDGET_HEIGHT - EDGE_BOTTOM)
+  );
   saveWindowPosition();
 }
 
@@ -527,6 +539,7 @@ function createTray() {
 function hideWindowToTray() {
   if (mainWindow && !mainWindow.isDestroyed()) {
     hiddenManually = true;
+    cancelAiReply();
     // 若隐藏时拖拽尚未结束，清理主进程拖拽状态与惯性滑行
     dragState = null;
     stopInertia();
@@ -609,7 +622,12 @@ function stopProactiveScheduler() {
 // 🪟 创建透明无边框置顶窗口
 // ============================================================
 function createWindow() {
-  const { width: screenW, height: screenH } = screen.getPrimaryDisplay().workAreaSize;
+  const {
+    x: areaX,
+    y: areaY,
+    width: screenW,
+    height: screenH,
+  } = screen.getPrimaryDisplay().workArea;
 
   // ---- 启动位置：优先恢复上次保存的位置（钳制回工作区，防"丢失"） ----
   const savedPos = getSetting('windowPosition');
@@ -622,8 +640,10 @@ function createWindow() {
   ) {
     [posX, posY] = clampToWorkArea(savedPos[0], savedPos[1]);
   } else {
-    posX = screenW - WIDGET_WIDTH - EDGE_RIGHT;
-    posY = screenH - WIDGET_HEIGHT - EDGE_BOTTOM;
+    [posX, posY] = clampToWorkArea(
+      areaX + screenW - WIDGET_WIDTH - EDGE_RIGHT,
+      areaY + screenH - WIDGET_HEIGHT - EDGE_BOTTOM
+    );
   }
 
   mainWindow = new BrowserWindow({
@@ -636,7 +656,7 @@ function createWindow() {
     // ---- 🔑 桌面挂件三大核心属性 ----
     frame: false, // ① 无边框（frameless）
     transparent: true, // ② 透明背景
-    alwaysOnTop: true, // ③ 始终置顶
+    alwaysOnTop,
 
     // ---- 辅助属性 ----
     resizable: false,
@@ -663,7 +683,7 @@ function createWindow() {
   });
 
   // ---- 置顶层 + 透明加固 + 点击穿透 ----
-  mainWindow.setAlwaysOnTop(true, 'screen-saver');
+  mainWindow.setAlwaysOnTop(alwaysOnTop, 'screen-saver');
   mainWindow.setBackgroundColor('#00000000');
 
   // 默认启用鼠标穿透：透明区域不拦截桌面点击
@@ -729,6 +749,7 @@ app.on('window-all-closed', () => {
 
 // 确保应用最终能退出（同时销毁托盘，避免 Windows 托盘图标残留）
 app.on('before-quit', () => {
+  cancelAiReply();
   stopFullscreenPolling();
   stopInertia();
   stopProactiveScheduler();
@@ -772,26 +793,41 @@ ipcMain.handle('set-sprite-mode', (_event, mode) => setSpriteMode(mode));
 // TTS（P1-A1）：GPT-SoVITS 在线则合成 wav 随 'tts-audio' 下发，
 //              返回值 tts 字段标记 'pending'（等音频）/ 'local'（本地 MP3）
 // ============================================================
-ipcMain.handle('llm-chat', async (_event, userText) => {
+ipcMain.on('cancel-ai-reply', () => cancelAiReply());
+ipcMain.handle('llm-chat', async (_event, userText, requestId) => {
+  if (!aiChatEnabled || hiddenManually || fullscreenHidden) return { ok: false, cancelled: true };
+  cancelAiReply();
+  const request = { id: requestId, controller: new AbortController() };
+  activeReply = request;
   // 健康探测与 LLM 请求并行，不增加总时延
   const ttsHealthP = checkTtsHealth().catch(() => false);
   try {
-    const reply = await runLlmReply(String(userText || '').slice(0, 300));
+    const reply = await runLlmReply(String(userText || '').slice(0, 300), request);
     let tts = 'local';
-    if (await ttsHealthP) {
+    if (soundEnabled && (await ttsHealthP)) {
       try {
-        const wav = await ttsLocal(reply.text, { emotion: reply.emotion });
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('tts-audio', wav);
+        const wav = await ttsLocal(reply.text, {
+          emotion: reply.emotion,
+          signal: request.controller.signal,
+        });
+        if (
+          activeReply === request &&
+          soundEnabled &&
+          !request.controller.signal.aborted &&
+          mainWindow &&
+          !mainWindow.isDestroyed()
+        ) {
+          mainWindow.webContents.send('tts-audio', { requestId, audio: wav });
           tts = 'pending';
         }
       } catch (err) {
         console.warn('⚠️ TTS 合成失败，回落本地语音:', err.message);
       }
     }
+    if (request.controller.signal.aborted) return { ok: false, cancelled: true };
     return { ok: true, ...reply, tts };
   } catch (err) {
-    return { ok: false, error: err.message };
+    return { ok: false, cancelled: request.controller.signal.aborted, error: err.message };
   }
 });
 

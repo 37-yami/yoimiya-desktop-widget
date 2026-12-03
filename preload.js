@@ -64,7 +64,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getSettings: () => ipcRenderer.invoke('get-settings'),
 
   // ---- LLM 对话（P1：DeepSeek 流式） ----
-  llmChat: (userText) => ipcRenderer.invoke('llm-chat', userText),
+  llmChat: (userText, requestId) => ipcRenderer.invoke('llm-chat', userText, requestId),
+  cancelAiReply: () => ipcRenderer.send('cancel-ai-reply'),
   onLlmSentence: (callback) => {
     ipcRenderer.on('llm-sentence', (_event, sentence) => callback(sentence));
   },

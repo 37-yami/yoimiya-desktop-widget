@@ -7,6 +7,10 @@ export default [
   },
   js.configs.recommended,
   {
+    files: ['widget.js', 'settings.js'],
+    languageOptions: { globals: { ...globals.browser } },
+  },
+  {
     files: ['**/*.js'],
     languageOptions: {
       ecmaVersion: 2022,
