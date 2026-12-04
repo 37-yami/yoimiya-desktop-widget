@@ -61,7 +61,11 @@ async function ttsLocal(text, opts = {}) {
       let detail = errText.slice(0, 200);
       try {
         const json = JSON.parse(errText);
-        detail = json.message || JSON.stringify(json.data) || detail;
+        // api_v2 出错时 message 往往只是 "tts failed"，真正的原因（例如参考音频时长不合规）在 Exception 字段里
+        detail =
+          [json.message, json.Exception].filter(Boolean).join('：') ||
+          JSON.stringify(json.data) ||
+          detail;
       } catch (_) {
         // 非 JSON 回包，保留原文
       }

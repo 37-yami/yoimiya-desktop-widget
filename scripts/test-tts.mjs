@@ -47,15 +47,23 @@ if (!(await checkTtsHealth({ baseUrl }))) {
   process.exit(1);
 }
 
+const voice = {
+  baseUrl,
+  refAudioPath: path.resolve(refAudioPath),
+  promptText,
+  // 预留预热时间：服务刚启动、或刚换参考音频时，头一两次合成明显偏慢（实测 8~17 秒）
+  timeoutMs: 120000,
+};
+// 先各来一遍短的把服务"焐热"，下面报出的才是日常使用的真实速度
+for (const warm of ['你好。', '晚上好。']) {
+  const warmStartedAt = Date.now();
+  await ttsLocal(warm, voice);
+  console.log(`预热：${((Date.now() - warmStartedAt) / 1000).toFixed(1)} 秒`);
+}
+
 const startedAt = Date.now();
 try {
-  const wav = await ttsLocal(text, {
-    baseUrl,
-    refAudioPath: path.resolve(refAudioPath),
-    promptText,
-    // 预留预热时间：服务刚启动时第一句可能要十几秒
-    timeoutMs: 120000,
-  });
+  const wav = await ttsLocal(text, voice);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, wav);
   const seconds = wavSeconds(wav);

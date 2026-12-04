@@ -52,6 +52,24 @@ test('ttsLocal 失败回包（400 + JSON）转为可读错误', async () => {
   );
 });
 
+test('ttsLocal 把 api_v2 放在 Exception 字段里的真实原因带出来', async () => {
+  const { ttsLocal } = require('../tts.js');
+  const fakeFetch = async () => ({
+    ok: false,
+    status: 400,
+    text: async () =>
+      JSON.stringify({
+        message: 'tts failed',
+        Exception: '参考音频在3~10秒范围外，请更换！',
+        data: null,
+      }),
+  });
+  await assert.rejects(
+    () => ttsLocal('你好', { fetchImpl: fakeFetch }),
+    /tts failed：参考音频在3~10秒范围外/
+  );
+});
+
 test('checkTtsHealth 服务未启动时返回 false 而非抛错', async () => {
   const { checkTtsHealth } = require('../tts.js');
   const fakeFetch = async () => {
