@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-test('AI idle is an actual multiframe WebP', () => {
+test('AI idle is an actual multiframe WebP and animation drawings remain available', () => {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(ROOT, 'characters/yoimiya/manifest.json'), 'utf8')
   );
@@ -25,6 +25,9 @@ test('AI idle is an actual multiframe WebP', () => {
     offset += 8 + size + (size % 2);
   }
   assert.ok(animated && frames >= 4, `expected animation, found ${frames} frames`);
+  for (const frame of ['blink-half', 'blink-closed', 'wave-out']) {
+    assert.ok(fs.existsSync(path.join(ROOT, `characters/yoimiya/source/animation/${frame}.png`)));
+  }
 });
 
 test('loadCharacterPack 返回 manifest 与正斜杠相对目录名', () => {
@@ -87,6 +90,15 @@ test('真实角色包：六个姿势的情绪立绘集全部解析成功且文�
   assert.ok(pack.emotionSprites, 'manifest.emotionSprites 应完整且文件齐全');
   for (const p of POSES) {
     assert.ok(fs.existsSync(path.join(ROOT, pack.emotionSprites[p])), `缺少 ${p} 立绘`);
+  }
+});
+
+test('AI 形态的 6 张立绘原图随仓库提供', () => {
+  const { POSES } = require('../character.js');
+  for (const pose of POSES) {
+    const abs = path.join(ROOT, 'characters', 'yoimiya', 'source', `${pose}.png`);
+    assert.ok(fs.existsSync(abs), `缺少原图：${abs}`);
+    assert.ok(fs.statSync(abs).size > 100 * 1024, `原图过小，可能不是完整图片：${abs}`);
   }
 });
 

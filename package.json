@@ -55,7 +55,8 @@
       "yoimiya-transparent.gif",
       "tray-icon.png",
       "tray-icon-32.png",
-      "characters/**"
+      "characters/**",
+      "!characters/**/source/**"
     ],
     "win": {
       "icon": "build/icon.ico",

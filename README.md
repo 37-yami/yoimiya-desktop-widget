@@ -63,6 +63,7 @@ yoimiya-desktop-widget/
 ├── characters/yoimiya/        ← ★ 角色包（换角色 = 换目录，渲染层零改动）
 │   ├── manifest.json          ← { name, sprite, emotionSprites, lines[], voices[], bubbleStyle }
 │   ├── emotions/*.webp        ← AI 形态：情绪立绘集（idle/happy/excited/shy/sad/sleepy）
+│   ├── source/*.png           ← AI 形态的立绘原图与动画中间帧（不进安装包）
 │   └── voices/voice1-5.mp3    ← 官方语音（小写 .mp3，asar 兼容）
 ├── tray-icon.png / -32.png    ← 托盘图标（16×16 + 32×32 高 DPI）
 ├── scripts/                   ← 构建 / 启动器 / 自检脚本
