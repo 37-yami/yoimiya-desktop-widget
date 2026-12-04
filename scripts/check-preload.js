@@ -196,9 +196,6 @@ app.whenReady().then(async () => {
     'onOpenChatPanel',
     'onCloseChatPanel',
     'chatPanelClosed',
-    'startVoiceInput',
-    'stopVoiceInput',
-    'onVoiceInputEvent',
   ];
   const missing = required.filter((k) => !info.apiKeys.includes(k));
   check(
@@ -320,11 +317,7 @@ app.whenReady().then(async () => {
   );
   check(!audioState.transform, '音频结束后清理口型动画');
 
-  // ---- 聊天输入条：真实渲染下的布局 + 回车发送（开麦克风需要人守着，不在这里测） ----
-  check(
-    fs.existsSync(path.join(ROOT, 'scripts', 'speech-to-text.ps1')),
-    '语音识别辅助脚本随应用打包（含 asar）'
-  );
+  // ---- 聊天输入条：真实渲染下的布局 + 回车发送 ----
   // 隐藏窗口里 CSS 动画不会推进（停在第 0 帧），量布局前先关掉动画，量的是最终位置
   await win.webContents.executeJavaScript(`(() => {
     const style = document.createElement('style');

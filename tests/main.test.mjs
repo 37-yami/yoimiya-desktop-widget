@@ -12,8 +12,6 @@ function mainHarness(overrides = {}, llm = {}) {
   const windows = [];
   const sent = [];
   const handlers = new Map();
-  // 语音输入辅助进程的桩：只记录调用，不真的开麦克风
-  const voice = { starts: 0, stops: 0, stopOptions: [], onEvent: null };
   let ready, menu, foreground, changed;
   const display = {
     bounds: { x: 100, y: 0, width: 1920, height: 1080 },
@@ -118,22 +116,6 @@ function mainHarness(overrides = {}, llm = {}) {
         };
       if (name === './llm')
         return { ...require('../llm'), loadLlmConfig: () => ({ enabled: false }), ...llm };
-      if (name === './voice-input')
-        return {
-          createVoiceInput: ({ onEvent }) => {
-            voice.onEvent = onEvent;
-            return {
-              start: () => {
-                voice.starts += 1;
-                return true;
-              },
-              stop: (options) => {
-                voice.stops += 1;
-                voice.stopOptions.push(options);
-              },
-            };
-          },
-        };
       if (name === './fullscreen')
         return {
           coversDisplay: require('../fullscreen').coversDisplay,
@@ -154,7 +136,6 @@ function mainHarness(overrides = {}, llm = {}) {
     settings,
     sent,
     ipc: ipcMain,
-    voice,
     fullscreen(rect) {
       foreground = rect;
       changed();
@@ -356,33 +337,6 @@ test('the chat menu item tracks the bar, focuses the widget and needs AI chat sw
   chatItem().click({ checked: true });
   chatItem().click({ checked: false });
   assert.ok(h.sent.some(([name]) => name === 'close-chat-panel'));
-});
-
-test('voice input is limited to the widget window, forwards helper events and stops when the widget hides', () => {
-  const h = mainHarness();
-  const start = h.handlers.get('voice-input-start');
-  const stop = h.handlers.get('voice-input-stop');
-  assert.throws(() => start({ sender: {} }), /无权/);
-  assert.throws(() => stop({ sender: {} }), /无权/);
-  assert.equal(start({ sender: h.window.webContents }), true);
-  assert.equal(h.voice.starts, 1);
-  h.voice.onEvent({ type: 'ready', culture: 'zh-CN' });
-  assert.ok(h.sent.some(([name, event]) => name === 'voice-input-event' && event.type === 'ready'));
-  stop({ sender: h.window.webContents });
-  assert.equal(
-    h.voice.stopOptions[0]?.immediate,
-    undefined,
-    'a stop asked for by the page keeps the grace period'
-  );
-  start({ sender: h.window.webContents });
-  h.window.webContents.emit('did-start-loading');
-  assert.equal(h.voice.stops, 2, 'a reloading page must not leave the microphone open');
-  assert.equal(h.voice.stopOptions[1]?.immediate, true, 'no grace period once the page is gone');
-  start({ sender: h.window.webContents });
-  h.fullscreen({ x: 100, y: 0, width: 1920, height: 1080 });
-  assert.equal(h.voice.stops, 3, 'hidden for a fullscreen app → microphone closed');
-  assert.equal(h.voice.stopOptions[2]?.immediate, true);
-  assert.equal(start({ sender: h.window.webContents }), false);
 });
 
 test('right-clicking the chat input keeps the system menu for copy and paste', () => {

@@ -736,7 +736,7 @@
     }
 
     /* ============================================================
-       Chat Bar（右键菜单「和宵宫聊天」：打字输入 + 语音输入）
+       Chat Bar（右键菜单「和宵宫聊天」：打字输入；🎤 语音输入尚未开放，只留预告入口）
        固定在窗口底部、独立于挂件容器 —— 不随 float 动画上下浮动，
        也不参与挂件的拖拽/点击判定
        ============================================================ */
@@ -818,17 +818,11 @@
       color: #b0926a;
     }
 
-    /* 正在听：麦克风变红并"呼吸" */
-    .chat-bar button.listening,
-    .chat-bar button.listening:hover {
-      color: #fff;
-      background: var(--yoimiya-red);
-      animation: micPulse 1s ease-in-out infinite;
-    }
-
-    @keyframes micPulse {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(212, 64, 64, 0.45); }
-      50%      { box-shadow: 0 0 0 6px rgba(212, 64, 64, 0); }
+    /* 语音输入尚未开放：麦克风半透明，表示只是预告入口 */
+    .chat-bar button.soon,
+    .chat-bar button.soon:hover {
+      opacity: 0.5;
+      background: transparent;
     }
 
     /* ============================================================
@@ -944,8 +938,9 @@
     <button
       type="button"
       id="chatMic"
-      title="语音输入：点一下开始说话，停顿约 2 秒自动结束"
-      aria-label="语音输入"
+      class="soon"
+      title="语音输入开发中，敬请期待"
+      aria-label="语音输入（开发中）"
     >🎤</button>
     <input
       type="text"

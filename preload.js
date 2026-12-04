@@ -78,7 +78,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('ai-chat-toggled', (_event, enabled) => callback(enabled));
   },
 
-  // ---- 聊天输入条 + 语音输入（右键菜单唤起；语音由主进程的 PowerShell 辅助进程识别） ----
+  // ---- 聊天输入条（右键菜单唤起） ----
   onOpenChatPanel: (callback) => {
     ipcRenderer.on('open-chat-panel', () => callback());
   },
@@ -87,11 +87,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   // 输入条被渲染层收起时上报，让右键菜单的勾选状态同步
   chatPanelClosed: () => ipcRenderer.send('chat-panel-closed'),
-  startVoiceInput: () => ipcRenderer.invoke('voice-input-start'),
-  stopVoiceInput: () => ipcRenderer.invoke('voice-input-stop'),
-  onVoiceInputEvent: (callback) => {
-    ipcRenderer.on('voice-input-event', (_event, payload) => callback(payload));
-  },
 
   // ---- 音量滑条（主进程菜单打开，渲染层交互，主进程持久化） ----
   onOpenVolumePanel: (callback) => {

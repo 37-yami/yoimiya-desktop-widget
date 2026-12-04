@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const manifest = require('../characters/yoimiya/manifest.json');
 
-async function renderer(options = {}) {
+async function renderer() {
   const elements = new Map();
   const listeners = new Map();
   const timers = new Map();
@@ -15,10 +15,7 @@ async function renderer(options = {}) {
   const docListeners = new Map();
   /** 测试里声明的元素父子关系（见返回值里的 child） */
   const parents = new Map();
-  const counters = { starts: 0, stops: 0, closed: 0, enters: 0, leaves: 0 };
-  let voiceAvailable = options.voiceAvailable ?? true;
-  /** 为 true 时 startVoiceInput 这个 invoke 会被拒绝（模拟主进程抛错） */
-  let voiceRejects = Boolean(options.voiceRejects);
+  const counters = { closed: 0, enters: 0, leaves: 0 };
   let nextTimer = 0;
   let complete;
   let reject;
@@ -82,14 +79,6 @@ async function renderer(options = {}) {
     chatPanelClosed() {
       counters.closed += 1;
     },
-    startVoiceInput: async () => {
-      counters.starts += 1;
-      if (voiceRejects) throw new Error('无权使用语音输入');
-      return voiceAvailable;
-    },
-    stopVoiceInput() {
-      counters.stops += 1;
-    },
   };
   for (const name of [
     'onAiChatToggled',
@@ -104,7 +93,6 @@ async function renderer(options = {}) {
     'onPreferencesChanged',
     'onOpenChatPanel',
     'onCloseChatPanel',
-    'onVoiceInputEvent',
   ]) {
     api[name] = (cb) => {
       const list = listeners.get(name) || [];
@@ -273,22 +261,14 @@ test('proactive off and all-day quiet hours both suppress automatic requests', a
 });
 
 // ============================================================
-// ⌨️ 聊天输入条 + 🎤 语音输入
+// ⌨️ 聊天输入条
 // ============================================================
 
-const VOICE_IDLE_STOP_MS = 2000;
 const CHAT_HINT = '和宵宫说点什么，回车发送';
 /** 聊天回复比戳一戳的回复在气泡里多留一会儿 */
 const CHAT_REPLY_HIDE_MS = 12000;
 /** 等渲染进程里的 async 流程全部走完（跨 realm 的 await 要多个微任务轮次） */
 const settled = () => new Promise((resolve) => setImmediate(resolve));
-
-/** 点击麦克风并等辅助进程就绪 */
-async function startVoice(r) {
-  r.element('chatMic').events.get('click')();
-  await settled();
-  r.emit('onVoiceInputEvent', { type: 'ready', culture: 'zh-CN' });
-}
 
 test('opening the chat bar focuses the input and keeps automatic chatter quiet until it closes', async () => {
   const r = await renderer();
@@ -431,96 +411,29 @@ test('sending while a reply is streaming replaces it with the new message', asyn
   assert.equal(r.element('bubbleText').textContent, '新回复');
 });
 
-test('voice input shows recognised speech live, stops after a pause and fills the input', async () => {
+test('the mic is only a preview of voice input: clicking it says so and never listens', async () => {
   const r = await renderer();
   r.emit('onOpenChatPanel');
+  r.element('chatInput').value = '保留我打的字';
   r.element('chatMic').events.get('click')();
   await settled();
-  assert.equal(r.counters.starts, 1);
-  assert.match(r.element('chatInput').placeholder, /麦克风/);
-  r.emit('onVoiceInputEvent', { type: 'ready', culture: 'zh-CN' });
-  assert.equal(r.element('chatMic').classList.contains('listening'), true);
-  assert.equal(r.element('chatInput').placeholder, '🎤 请说话…');
-  r.emit('onVoiceInputEvent', { type: 'hypothesis', text: '今天天气' });
-  assert.equal(
-    r.element('chatInput').value,
-    '今天天气',
-    'heard speech shows up in the field itself, so long sentences can scroll'
-  );
-  assert.equal(
-    [...r.timers.values()].some((t) => t.ms === VOICE_IDLE_STOP_MS),
-    false,
-    'the pause timer only starts once a full phrase has been recognised'
-  );
-  r.emit('onVoiceInputEvent', { type: 'final', text: '今天天气怎么样', confidence: 0.8 });
-  r.emit('onVoiceInputEvent', { type: 'hypothesis', text: '适合' });
-  assert.equal(r.element('chatInput').value, '今天天气怎么样，适合');
-  for (const t of [...r.timers.values()]) if (t.ms === VOICE_IDLE_STOP_MS) t.cb();
-  assert.equal(r.counters.stops, 1);
-  r.emit('onVoiceInputEvent', { type: 'end' });
-  assert.equal(
-    r.element('chatInput').value,
-    '今天天气怎么样',
-    'an unfinished hypothesis is dropped'
-  );
-  assert.equal(r.element('chatMic').classList.contains('listening'), false);
+  assert.match(r.element('bubbleText').textContent, /敬请期待/);
+  assert.equal(r.element('chatInput').value, '保留我打的字', 'the typed text is untouched');
   assert.equal(r.element('chatInput').placeholder, CHAT_HINT);
-  assert.equal(r.element('chatInput').focused, true);
+  assert.equal(r.chats.length, 0, 'nothing is sent');
+  assert.deepEqual(
+    [...r.timers.values()].map((t) => t.ms),
+    // 1200 = 启动时原有的欢迎气泡，8000 = 这条预告自己；没有任何"监听中"的定时器
+    [1200, 8000],
+    'only the welcome bubble and the notice are pending; nothing is listening'
+  );
 });
 
-test('sending with the keyboard while nothing is heard leaves the typed text untouched', async () => {
+test('hiding the widget or switching AI chat off closes the bar', async () => {
   const r = await renderer();
   r.emit('onOpenChatPanel');
-  r.key({ key: 'Enter' });
-  assert.equal(r.chats.length, 0);
-  r.element('chatInput').value = '  直接打字  ';
-  r.element('chatMic').events.get('click')();
-  await settled();
-  r.emit('onVoiceInputEvent', { type: 'ready', culture: 'zh-CN' });
-  r.emit('onVoiceInputEvent', { type: 'end' });
-  assert.equal(r.element('chatInput').value, '直接打字', 'nothing heard keeps the typed text');
-});
-
-test('recognised speech is appended to text that is already there', async () => {
-  const r = await renderer();
-  r.emit('onOpenChatPanel');
-  r.element('chatInput').value = '宵宫。';
-  await startVoice(r);
-  r.emit('onVoiceInputEvent', { type: 'final', text: '今晚放烟花吗' });
-  r.emit('onVoiceInputEvent', { type: 'end' });
-  assert.equal(r.element('chatInput').value, '宵宫。今晚放烟花吗');
-  r.element('chatInput').value = '宵宫';
-  await startVoice(r);
-  r.emit('onVoiceInputEvent', { type: 'final', text: '今晚' });
-  r.emit('onVoiceInputEvent', { type: 'final', text: '放烟花吗' });
-  r.emit('onVoiceInputEvent', { type: 'end' });
-  assert.equal(r.element('chatInput').value, '宵宫，今晚，放烟花吗');
-});
-
-test('voice problems are reported and the microphone state is cleared', async () => {
-  const r = await renderer();
-  r.emit('onOpenChatPanel');
-  await startVoice(r);
-  r.emit('onVoiceInputEvent', { type: 'error', message: '没有可用的录音设备' });
-  assert.match(r.element('bubbleText').textContent, /没有可用的录音设备/);
-  r.emit('onVoiceInputEvent', { type: 'end' });
-  assert.equal(r.element('chatMic').classList.contains('listening'), false);
-  assert.equal(r.element('chatInput').placeholder, CHAT_HINT);
-  const other = await renderer({ voiceAvailable: false });
-  other.emit('onOpenChatPanel');
-  other.element('chatMic').events.get('click')();
-  await settled();
-  assert.match(other.element('bubbleText').textContent, /用不了语音输入/);
-  assert.equal(other.element('chatInput').placeholder, CHAT_HINT);
-});
-
-test('hiding the widget or switching AI chat off closes the bar and releases the microphone', async () => {
-  const r = await renderer();
-  r.emit('onOpenChatPanel');
-  await startVoice(r);
   r.emit('onWindowHidden');
   assert.equal(r.body.classList.contains('chat-open'), false);
-  assert.equal(r.counters.stops, 1);
   assert.equal(r.counters.closed, 1);
   r.emit('onWindowShown');
   r.emit('onOpenChatPanel');
@@ -563,12 +476,11 @@ test('the mic and send buttons never keep keyboard focus for themselves', async 
   r.element('chatSend').events.get('click')();
   assert.equal(r.element('chatInput').focused, true, 'typing continues right after clicking send');
   r.element('chatInput').blur();
-  r.element('chatMic').events.get('click')(); // 开始听
-  await settled();
+  r.element('chatMic').events.get('click')();
   assert.equal(
     r.element('chatInput').focused,
     true,
-    'Enter after clicking the mic reaches the input, not the button'
+    'focus goes back to the input after clicking the mic'
   );
 });
 
@@ -601,31 +513,6 @@ test('holding a key does not resend or toggle anything', async () => {
   assert.equal(r.counters.closed, 0);
 });
 
-test('a late ready event cannot flip a session that is already winding down back to listening', async () => {
-  const r = await renderer();
-  r.emit('onOpenChatPanel');
-  await startVoice(r);
-  r.emit('onVoiceInputEvent', { type: 'final', text: '今晚天气怎么样', confidence: 0.8 });
-  for (const t of [...r.timers.values()]) if (t.ms === VOICE_IDLE_STOP_MS) t.cb();
-  r.emit('onVoiceInputEvent', { type: 'ready', culture: 'zh-CN' });
-  assert.equal(r.element('chatMic').classList.contains('listening'), false);
-  r.emit('onVoiceInputEvent', { type: 'end' });
-  assert.equal(r.element('chatInput').value, '今晚天气怎么样');
-});
-
-test('a rejected voice request does not leave the bar stuck in "starting"', async () => {
-  const r = await renderer({ voiceRejects: true });
-  r.emit('onOpenChatPanel');
-  r.element('chatMic').events.get('click')();
-  await settled();
-  assert.match(r.element('bubbleText').textContent, /语音输入/);
-  assert.equal(r.element('chatInput').placeholder, CHAT_HINT);
-  // 再点一次还能重新开始
-  r.element('chatMic').events.get('click')();
-  await settled();
-  assert.equal(r.counters.starts, 2);
-});
-
 test('a chat reply stays on screen longer than a poke reply', async () => {
   const poked = await renderer();
   poked.click();
@@ -647,18 +534,4 @@ test('a chat reply stays on screen longer than a poke reply', async () => {
     [...r.timers.values()].some((t) => t.ms === 4000),
     false
   );
-});
-
-test('while the microphone is busy she keeps quiet: no poke reply, no proactive line', async () => {
-  const r = await renderer();
-  r.emit('onOpenChatPanel');
-  r.element('chatMic').events.get('click')(); // 还在开麦
-  r.click();
-  r.emit('onProactiveTrigger', { kind: 'idle' });
-  assert.equal(r.chats.length, 0, 'nothing is requested while the mic is starting');
-  await settled();
-  r.emit('onVoiceInputEvent', { type: 'ready', culture: 'zh-CN' });
-  r.click();
-  r.emit('onProactiveTrigger', { kind: 'idle' });
-  assert.equal(r.chats.length, 0, "her voice would be recognised as the user's words");
 });

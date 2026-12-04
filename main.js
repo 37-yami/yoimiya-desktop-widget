@@ -59,7 +59,6 @@ const {
   validBaseUrl,
 } = require('./preferences');
 const { coversDisplay, createFullscreenMonitor } = require('./fullscreen');
-const { createVoiceInput } = require('./voice-input');
 const { createChatHistory } = require('./chat-history');
 
 // 设置持久化（electron-store，写入 userData/widget-settings.json）
@@ -209,19 +208,10 @@ let llmConfig = loadLlmConfig(); // .env.local / 环境变量
 let llmFailCount = 0;
 let llmSuspended = false; // 连续失败 ≥3 次后本次运行期内停用（如 401/断网），避免每次点击都打一次失败请求
 let activeReply = null;
-/** 输入条里的多轮对话历史：只记打字/语音发起的轮次，戳一戳和主动搭话不算 */
+/** 输入条里的多轮对话历史：只记打字发起的轮次，戳一戳和主动搭话不算 */
 const chatHistory = createChatHistory();
 /** 聊天输入条是否展开（右键菜单的勾选状态与渲染层保持同步） */
 let chatPanelOpen = false;
-
-// 语音输入辅助进程（PowerShell + Windows 自带语音识别）；事件原样转发给挂件窗口
-const voiceInput = createVoiceInput({
-  onEvent: (event) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('voice-input-event', event);
-    }
-  },
-});
 
 function cancelAiReply() {
   activeReply?.controller.abort();
@@ -520,7 +510,6 @@ function checkFullscreenOnce() {
       mainWindow.setIgnoreMouseEvents(true); // 不带 forward：隐形期间不接收任何鼠标事件
       stopInertia();
       cancelAiReply();
-      voiceInput.stop({ immediate: true }); // 为全屏应用让路时同样不占麦克风
       // 通知渲染层进入"隐藏"状态（暂停音频/抑制系统台词与主动搭话外放）
       mainWindow.webContents.send('window-hidden');
     }
@@ -675,7 +664,6 @@ function hideWindowToTray() {
   if (mainWindow && !mainWindow.isDestroyed()) {
     hiddenManually = true;
     cancelAiReply();
-    voiceInput.stop({ immediate: true }); // 藏进托盘时不继续占着麦克风
     // 若隐藏时拖拽尚未结束，清理主进程拖拽状态与惯性滑行
     dragState = null;
     stopInertia();
@@ -810,10 +798,9 @@ function createWindow() {
   });
 
   mainWindow.loadFile('yoimiya-widget.html');
-  // 页面重载 / 渲染进程崩溃：进行中的回复、语音监听和输入条状态都要收掉
+  // 页面重载 / 渲染进程崩溃：进行中的回复和输入条状态都要收掉
   const resetRendererInteractions = () => {
     cancelAiReply();
-    voiceInput.stop({ immediate: true });
     chatPanelOpen = false;
   };
   mainWindow.webContents.on('did-start-loading', resetRendererInteractions);
@@ -940,23 +927,13 @@ ipcMain.handle('set-sprite-mode', (_event, mode) => setSpriteMode(mode));
 // ============================================================
 ipcMain.on('cancel-ai-reply', () => cancelAiReply());
 
-// ---- 聊天输入条 / 语音输入 ----
-/** 挂件窗口是否有效，且事件确实来自它（设置页等其它窗口无权操作输入条和麦克风） */
+// ---- 聊天输入条 ----
+/** 挂件窗口是否有效，且事件确实来自它（设置页等其它窗口无权操作输入条） */
 function fromWidgetWindow(sender) {
   return Boolean(mainWindow && !mainWindow.isDestroyed() && sender === mainWindow.webContents);
 }
 ipcMain.on('chat-panel-closed', (event) => {
   if (fromWidgetWindow(event.sender)) chatPanelOpen = false;
-});
-// 藏进托盘 / 为全屏应用让路期间不开麦
-ipcMain.handle('voice-input-start', (event) => {
-  if (!fromWidgetWindow(event.sender)) throw new Error('无权使用语音输入');
-  if (hiddenManually || fullscreenHidden) return false;
-  return voiceInput.start();
-});
-ipcMain.handle('voice-input-stop', (event) => {
-  if (!fromWidgetWindow(event.sender)) throw new Error('无权使用语音输入');
-  voiceInput.stop();
 });
 ipcMain.handle('get-preferences', (event) => {
   if (event.sender !== settingsWindow?.webContents) throw new Error('无权访问设置');
