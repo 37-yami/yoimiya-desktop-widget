@@ -43,7 +43,7 @@
 - 原因④：源 GIF 自动抠图两轮（u2net 丢呆毛发饰 / isnet 空白乱扣）均不达标，已放弃；
   **2026-11-25 按用户要求恢复根目录 `yoimiya.gif` 原图为默认形象**，失败产物 webp 已从仓库移除
   （git 历史可取回），背景由用户自行处理。
-- **可行路径（见 `B1-ai-art-guide.md`）**：
+- **可行路径**：
   1. 用户用即梦/通义万相等出图 → `scripts/optimize_sprite.py --single` 抠图集成；
   2. 有智谱 key 时：`ZHIPU_API_KEY=xxx node scripts/gen-avatar-zhipu.mjs` 一键生成。
 - **2026-11-25 已落地**：用户用即梦按 Prompt A/C 出了 6 张图（基础图 + 5 情绪变体），

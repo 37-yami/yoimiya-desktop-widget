@@ -11,9 +11,6 @@
 设置窗口新保存的 Key 使用 Windows `safeStorage` 加密，不会回显；空着 Key 保存会保留当前 Key。
 设置页保存的连接参数优先于 `.env.local`。源码版把该文件放项目根目录，绿色包放 exe 所在目录，单文件 portable 放外层启动 exe 所在目录。
 
-当前透明素材重建：`python scripts/build_emotion_sprites.py --preserve-alpha`；验收：`python scripts/verify_sprite.py`。
-生成提示词和参考说明见 [新立绘制作记录](docs/art/2026-12-03-chibi.md)。
-
 > 原神角色「宵宫」的 Q 版像素风桌面宠物，基于 Electron 构建。  
 > 透明悬浮 · 语音互动 · 全屏避让 · 拖拽移动 · 绿色免安装
 
@@ -63,22 +60,22 @@ yoimiya-desktop-widget/
 ├── llm.js                     ← DeepSeek 兼容客户端（SSE 流式 + JSON 三元组解析 + 流式切句）
 ├── tts.js                     ← GPT-SoVITS api_v2 客户端（服务不在线时自动改用本地语音）
 ├── yoimiya-transparent.gif     ← 原形态：透明背景 GIF（默认形象）
-├── yoimiya.gif                ← 最初的原图（不透明黑底，已不再使用，保留备查）
 ├── characters/yoimiya/        ← ★ 角色包（换角色 = 换目录，渲染层零改动）
 │   ├── manifest.json          ← { name, sprite, emotionSprites, lines[], voices[], bubbleStyle }
 │   ├── emotions/*.webp        ← AI 形态：情绪立绘集（idle/happy/excited/shy/sad/sleepy）
-│   ├── source/*.png           ← AI 形态的 6 张原图（即梦生成；可用脚本重新抠图、重建 emotions/）
 │   └── voices/voice1-5.mp3    ← 官方语音（小写 .mp3，asar 兼容）
 ├── tray-icon.png / -32.png    ← 托盘图标（16×16 + 32×32 高 DPI）
-├── scripts/                   ← 构建 / 启动器 / 立绘处理 / 测试脚本
-│   ├── optimize_sprite.py     ← 抠图（GIF 动图 / --single 单图，rembg 多模型 + chroma 兜底）
-│   ├── build_emotion_sprites.py ← 多张同角色图 → 抠图/清杂点/统一取景 → 情绪立绘集
-│   ├── verify_sprite.py       ← 立绘验收（体积/帧率/尺寸/四角 alpha）
-│   ├── gen-avatar-zhipu.mjs   ← 智谱 CogView 一键生成 AI 立绘（需 ZHIPU_API_KEY）
-│   ├── test-deepseek.mjs      ← AI 接口连通测试
-│   └── check-preload.js       ← 启动自检（npm run test:preload）
+├── scripts/                   ← 构建 / 启动器 / 自检脚本
+│   ├── check-preload.js       ← 启动自检（npm run test:preload）
+│   ├── pack-green.ps1         ← 打绿色包（npm run build:green）
+│   ├── fullscreen-monitor.ps1 ← 全屏避让用的辅助进程（应用运行时调用）
+│   ├── run-widget.cmd         ← 绿色包启动器
+│   ├── create-shortcut.cmd    ← 绿色包内生成桌面快捷方式
+│   ├── create-source-shortcut.cmd ← 从源码启动的快捷方式生成器
+│   └── test-deepseek.mjs      ← AI 接口连通测试
 ├── tests/                     ← node --test 单元测试
-├── docs/poc/                  ← AI 对话 / 语音克隆 / 立绘的说明与实验记录
+├── docs/art/                  ← 立绘素材的提示词与制作记录
+├── docs/poc/                  ← AI 对话 / 语音克隆的实验记录与 Live2D 实验页面
 ├── .env.local                 ← AI 对话接口配置（可选，自行创建）
 ├── build/icon.ico             ← 应用图标
 └── package.json
@@ -263,43 +260,20 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 
 ### 替换角色形象
 
-- **方式一（情绪立绘集，效果最好）**：准备同一角色的 6 张图（纯色背景、全身、
-  每张一个姿势），按下表命名后放进一个文件夹，一条命令完成抠图与接入。
-  脚本默认读取 `characters/yoimiya/source/`（仓库自带的 6 张原图就在这里，
-  所以直接运行下面的命令就能重建现有的情绪立绘）；图片放在别处则加 `--input-dir 文件夹路径`：
+挂件有两种形态，右键菜单「🎭 形象切换」可切换，默认原形态，选择会记住：
 
-  | 文件名                                                             | 姿势             |
-  | ------------------------------------------------------------------ | ---------------- |
-  | `idle.png`                                                         | 待机（默认姿势） |
-  | `happy.png` / `excited.png` / `shy.png` / `sad.png` / `sleepy.png` | 5 种情绪         |
+| 形态    | 文件                                                                                           | 说明                            |
+| ------- | ---------------------------------------------------------------------------------------------- | ------------------------------- |
+| 原形态  | 根目录 `yoimiya-transparent.gif`（透明背景 GIF）                                               | 始终显示这张图，不随情绪换图    |
+| AI 形态 | `characters/yoimiya/emotions/` 下六张 WebP：`idle`、`happy`、`excited`、`shy`、`sad`、`sleepy` | 按情绪换姿势，`idle` 是待机动画 |
 
-  ```bash
-  python scripts/build_emotion_sprites.py --preserve-alpha  # 原图已有透明背景时保留 alpha
-  ```
+两种形态的文件路径都记录在 `characters/yoimiya/manifest.json`：`sprite` 是原形态，`emotionSprites` 是 AI 形态。
 
-  脚本会用**同一个裁切框**处理全部图片（否则切换情绪时角色会跳位），并输出一张
-  带脚底基准线的质检图到 `.source-assets/emotions-qa-sheet.png`。出图用的 Prompt 与方法见
-  `docs/poc/B1-ai-art-guide.md`。六个姿势齐全时挂件才会启用情绪集，
-  缺任何一张都整体回落到单张 `sprite`；
-
-- **方式二（单张 AI 立绘）**：生成一张纯色背景的全身立绘后抠图接入：
-
-  ```bash
-  python scripts/optimize_sprite.py --single 你的图.png --out characters/yoimiya/sprite-ai.webp
-  ```
-
-  再把 `manifest.json` 的 `sprite` 指向新文件即可（立绘会自动叠加悬浮/呼吸/情绪动画）；
-
-- **方式三（现成透明素材）**：把 `manifest.json` 的 `sprite` 指向新素材
-  （带透明通道的 WebP/APNG/GIF/SVG 均可，路径相对项目根目录）；
-- **方式四（自己处理原 GIF）**：当前原形态是根目录的 `yoimiya-transparent.gif`（已去背景）。
-  最初的未处理原图 `yoimiya.gif`（不透明黑底）仍保留在仓库里备查，已不再使用；
-  想重新处理它，可用 `python scripts/optimize_sprite.py`（需 `pip install rembg onnxruntime`；
-  `--model` 可选 `isnet-general-use`/`birefnet-general`，`--method chroma` 为色度键控兜底）
-  或你自己的工具，产物验收：`python scripts/verify_sprite.py`；
-- **原形态 / AI 形态**：右键菜单「🎭 形象切换」可在两者间切换，默认原形态，选择会记住。
-  `manifest.json` 里 `sprite` 是原形态，`emotionSprites` 是 AI 形态；
-  六张情绪立绘不齐全时「AI 形态」菜单项置灰；
+- **换原形态**：用同名文件替换 `yoimiya-transparent.gif`，或把 `sprite` 改成别的图
+  （带透明通道的 WebP / APNG / GIF / SVG 均可，路径相对项目根目录）；
+- **换 AI 形态**：用同名文件替换 `emotions/` 下对应的 WebP。六张需要同尺寸、透明背景、
+  脚底在同一条线上，否则切换情绪时角色会跳位。六张不齐全时「AI 形态」菜单项置灰，
+  挂件回落到原形态；
 - 想调整角色显示大小：`yoimiya-widget.html` 里 `body.electron-mode .character-frame`
   的宽高，窗口高度在 `config.js` 的 `WIDGET_HEIGHT`（当前 160px 立绘 / 350px 窗口）；
 - 改完务必跑 `npm run test:preload`，它会真实启动渲染层，确认立绘加载成功、
@@ -409,7 +383,7 @@ v1.1.0 起拖拽已自动限制在屏幕工作区内，正常情况下不会再�
 
 - 宵宫（Yoimiya）形象与官方语音的版权归 **miHoYo / HoYoverse 及官方 CV** 所有；
 - 本项目是非商业性质的同人作品，请勿用于商业用途；
-- AI 形态的立绘为基于参考图生成的同人二创，随仓库一并提供；
+- AI 形态的立绘为 AI 绘制的同人二创，随仓库一并提供；
 - Release 附带 SHA256 校验文件，避免杀软静默拦截造成无提示损坏。
 
 ---
