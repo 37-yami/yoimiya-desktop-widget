@@ -964,10 +964,15 @@ ipcMain.handle('save-preferences', (event, values) => {
     setSetting('llmModel', model);
     for (const [name, value] of Object.entries(preferences)) setSetting(name, value);
     cancelAiReply();
-    llmConfig = loadRuntimeLlmConfig();
+    const nextLlmConfig = loadRuntimeLlmConfig();
+    const aiChanged =
+      nextLlmConfig.baseUrl !== llmConfig.baseUrl ||
+      nextLlmConfig.model !== llmConfig.model ||
+      nextLlmConfig.apiKey !== llmConfig.apiKey;
+    llmConfig = nextLlmConfig;
     llmFailCount = 0;
     llmSuspended = false;
-    chatHistory.clear(); // 换了模型或接口 = 新的一段对话
+    if (aiChanged) chatHistory.clear(); // 仅连接或模型变化时开始新对话
     mainWindow?.webContents.send('preferences-changed', preferences);
     mainWindow?.webContents.send('ai-chat-toggled', aiChatEnabled && llmAvailable());
     return { ok: true, preferences: publicPreferences() };

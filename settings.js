@@ -11,6 +11,10 @@ function showState(data) {
     if (field.type === 'checkbox') field.checked = Boolean(data[field.id]);
     else field.value = data[field.id] ?? '';
   }
+  showConnectionStatus(data);
+}
+
+function showConnectionStatus(data) {
   document.getElementById('connectionStatus').textContent = data.apiKeyConfigured
     ? `已配置 Key · ${data.aiSuspended ? '连续请求失败，已暂停，可重置后重试' : '可在右键菜单启用 AI'}`
     : '尚未配置 Key，当前使用本地台词';
@@ -50,7 +54,7 @@ form.addEventListener('submit', async (event) => {
 
 document.getElementById('retry').addEventListener('click', async () => {
   try {
-    showState(await window.settingsAPI.retry());
+    showConnectionStatus(await window.settingsAPI.retry());
     status.textContent = '连接状态已重置，可以再次点击角色';
   } catch (_) {
     status.textContent = '重置失败，请稍后重试';

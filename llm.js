@@ -314,21 +314,32 @@ async function chatComplete(
     // SSE 解析：行缓冲跨越 chunk 边界（一条 data: 可能被拆成两段网络包）
     let full = '';
     let lineBuf = '';
+    let done = false;
     const decoder = new TextDecoder();
     const handleLine = (line) => {
       const trimmed = line.trim();
       if (!trimmed.startsWith('data:')) return;
       const data = trimmed.slice(5).trim();
-      if (!data || data === '[DONE]') return;
+      if (!data) return;
+      if (data === '[DONE]') {
+        done = true;
+        return;
+      }
+      let json;
       try {
-        const json = JSON.parse(data);
-        const delta = json.choices?.[0]?.delta?.content || '';
-        if (delta) {
-          full += delta;
-          onDelta?.(delta);
-        }
+        json = JSON.parse(data);
       } catch (_) {
-        // 半包/心跳行，忽略
+        return; // Ignore non-JSON heartbeats, not errors from our consumer.
+      }
+      if (!json || typeof json !== 'object') return;
+      if (json.error)
+        throw new Error(
+          `LLM 服务错误: ${typeof json.error === 'string' ? json.error : json.error.message || '未知错误'}`
+        );
+      const delta = json.choices?.[0]?.delta?.content;
+      if (typeof delta === 'string' && delta) {
+        full += delta;
+        onDelta?.(delta);
       }
     };
 
@@ -336,9 +347,13 @@ async function chatComplete(
       lineBuf += decoder.decode(chunk, { stream: true });
       const lines = lineBuf.split('\n');
       lineBuf = lines.pop(); // 最后一段可能不完整，留到下一轮
-      for (const line of lines) handleLine(line);
+      for (const line of lines) {
+        handleLine(line);
+        if (done) break;
+      }
+      if (done) break;
     }
-    if (lineBuf) handleLine(lineBuf);
+    if (!done && lineBuf) handleLine(lineBuf);
 
     deadline.signal.throwIfAborted();
     return full;

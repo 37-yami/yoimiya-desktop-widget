@@ -309,6 +309,37 @@ test('a failed chat reply is reported and not remembered', async () => {
   assert.deepEqual(requests[1].history, []);
 });
 
+test('saving the same AI connection or changing quiet hours preserves the conversation', async () => {
+  const requests = [];
+  const h = mainHarness(
+    {},
+    {
+      chatComplete: async (_config, options) => {
+        requests.push(options);
+        return rawReply(requests.length);
+      },
+    }
+  );
+  const event = enableAiChat(h);
+  await h.handlers.get('llm-chat')(event, '记住这句话', 'before', { chat: true });
+  const result = h.handlers.get('save-preferences')(
+    { sender: h.windows[1].webContents },
+    {
+      llmBaseUrl: 'https://example.com/v1',
+      llmModel: 'test-model',
+      quietHoursEnabled: true,
+      quietStartHour: 22,
+      quietEndHour: 7,
+    }
+  );
+  assert.equal(result.ok, true);
+  await h.handlers.get('llm-chat')(event, '还记得吗', 'after', { chat: true });
+  assert.deepEqual(
+    requests[1].history.map((item) => item.content),
+    ['记住这句话', rawReply(1)]
+  );
+});
+
 test('the chat menu item tracks the bar, focuses the widget and needs AI chat switched on', () => {
   const h = mainHarness();
   const chatItem = () => h.menu().find((item) => item.label?.includes('和宵宫聊天'));

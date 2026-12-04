@@ -195,3 +195,55 @@ test('truncation never leaves half a surrogate pair behind', async () => {
   assert.equal(content, 'x'.repeat(1999));
   assert.equal(/[\uD800-\uDFFF]/.test(content), false, 'no lone surrogate in the request body');
 });
+
+test('SSE DONE closes a keep-alive stream without waiting for timeout or another packet', async () => {
+  let closed = false;
+  const encoder = new TextEncoder();
+  const result = await chatComplete(config, {
+    userText: 'hi',
+    fetchImpl: async () => ({
+      ok: true,
+      body: {
+        async *[Symbol.asyncIterator]() {
+          try {
+            yield encoder.encode('data: {"choices":[{"delta":{"content":"ok"}}]}\ndata: [DONE]\n');
+            throw new Error('must not read another packet');
+          } finally {
+            closed = true;
+          }
+        },
+      },
+    }),
+  });
+  assert.equal(result, 'ok');
+  assert.equal(closed, true);
+});
+
+test('SSE service errors and consumer exceptions are not silently swallowed', async () => {
+  const encoder = new TextEncoder();
+  const response = (text) => async () => ({
+    ok: true,
+    body: {
+      async *[Symbol.asyncIterator]() {
+        yield encoder.encode(text);
+      },
+    },
+  });
+  await assert.rejects(
+    chatComplete(config, {
+      userText: 'hi',
+      fetchImpl: response('data: {"error":{"message":"quota exceeded"}}\n'),
+    }),
+    /quota exceeded/
+  );
+  await assert.rejects(
+    chatComplete(config, {
+      userText: 'hi',
+      fetchImpl: recordingFetch('hi', {}),
+      onDelta() {
+        throw new Error('consumer failed');
+      },
+    }),
+    /consumer failed/
+  );
+});

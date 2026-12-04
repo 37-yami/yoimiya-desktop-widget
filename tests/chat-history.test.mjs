@@ -46,3 +46,20 @@ test('clear forgets the conversation', () => {
   assert.deepEqual(history.forRequest(), []);
   assert.equal(history.size(), 0);
 });
+
+test('history keeps at most ten complete turns, including in memory', () => {
+  const history = createChatHistory();
+  for (let i = 0; i < 100; i++) history.push(`user-${i}`, reply(`reply-${i}`));
+  assert.equal(history.size(), 20);
+  assert.equal(history.forRequest()[0].content, 'user-90');
+  assert.equal(history.forRequest().at(-1).content, reply('reply-99'));
+});
+
+test('reading expired history releases it without requiring another sent message', () => {
+  let now = 0;
+  const history = createChatHistory({ now: () => now });
+  history.push('你好', reply('你好'));
+  now = 31 * MINUTE;
+  assert.deepEqual(history.forRequest(), []);
+  assert.equal(history.size(), 0);
+});
