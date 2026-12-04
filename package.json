@@ -11,6 +11,10 @@
     "test": "node --test \"tests/*.test.mjs\"",
     "test:preload": "electron scripts/check-preload.js",
     "test:packaged": "electron scripts/check-preload.js --packaged",
+    "test:voices": "python -m unittest discover -s tests -p test_voice_downloads.py",
+    "voices:download": "python scripts/fetch_bwiki_voices.py --from-list docs/voices/2026-12-04-yoimiya-zh-links.txt",
+    "voices:refresh": "python scripts/fetch_bwiki_voices.py --links-only",
+    "voices:prepare": "python scripts/prepare_widget_voices.py",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{js,mjs,json,md}\"",
     "format:check": "prettier --check \"**/*.{js,mjs,json,md}\"",
@@ -19,6 +23,9 @@
     "build:green": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/pack-green.ps1"
   },
   "license": "MIT",
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=24"
+  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "electron": "^28.0.0",

@@ -3,10 +3,60 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+test('optional voices preserve base lines, skip unsafe/missing entries and tolerate broken indexes', (t) => {
+  const { loadCharacterPack } = require('../character.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-pack-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const base = { name: 'test', lines: ['original'], voices: ['voice1.mp3'] };
+  const manifestPath = path.join(root, 'manifest.json');
+  fs.writeFileSync(manifestPath, JSON.stringify(base));
+  assert.deepEqual(
+    loadCharacterPack(manifestPath).manifest,
+    base,
+    'clean checkout needs no extension'
+  );
+  const extra = path.join(root, 'voices/extra');
+  fs.mkdirSync(extra, { recursive: true });
+  fs.writeFileSync(path.join(extra, 'hello.ogg'), 'OggS');
+  const entry = {
+    text: 'hello',
+    file: 'hello.ogg',
+    emotion: 'happy',
+    motion: 'wave',
+    durationMs: 7000,
+    hours: [5, 11],
+  };
+  const index = path.join(extra, 'manifest.json');
+  fs.writeFileSync(
+    index,
+    JSON.stringify({
+      version: 1,
+      entries: [
+        entry,
+        entry,
+        { ...entry, file: '../outside.mp3' },
+        { ...entry, file: 'missing.mp3' },
+        { ...entry, file: 'hello.ogg', hours: [23, 2] },
+      ],
+    })
+  );
+  const pack = loadCharacterPack(manifestPath).manifest;
+  assert.deepEqual(pack.lines, ['original', 'hello']);
+  assert.deepEqual(pack.voices, ['voice1.mp3', 'extra/hello.ogg']);
+  assert.deepEqual(pack.lineDurationsMs, [0, 7000]);
+  assert.deepEqual(pack.lineHours, [null, [5, 11]]);
+  assert.equal(pack.lineEmotions.length, pack.lines.length);
+  assert.equal(pack.lineMotions.length, pack.lines.length);
+  assert.deepEqual(JSON.parse(fs.readFileSync(manifestPath, 'utf8')), base);
+  fs.writeFileSync(index, '{broken');
+  assert.deepEqual(loadCharacterPack(manifestPath).manifest, base);
+});
 
 test('AI idle is an actual multiframe WebP and animation drawings remain available', () => {
   const manifest = JSON.parse(

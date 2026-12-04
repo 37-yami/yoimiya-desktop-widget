@@ -23,10 +23,96 @@ function loadCharacterPack(manifestPath = MANIFEST_PATH) {
   let manifest = null;
   try {
     manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    manifest = appendLocalVoices(manifest, path.dirname(manifestPath));
   } catch (err) {
     console.warn('⚠️ 角色包 manifest 加载失败，渲染层将使用内置兜底配置:', err.message);
   }
   return { manifest, dirName: CHARACTER_DIR_NAME };
+}
+
+/** 本地扩展可选；缺失或损坏时继续使用原有台词，音频和文字始终一起追加。 */
+function appendLocalVoices(manifest, characterDir) {
+  if (
+    !Array.isArray(manifest?.lines) ||
+    !Array.isArray(manifest?.voices) ||
+    manifest.lines.length !== manifest.voices.length
+  )
+    return manifest;
+  const extraDir = path.join(characterDir, 'voices', 'extra');
+  const indexPath = path.join(extraDir, 'manifest.json');
+  if (!fs.existsSync(indexPath)) return manifest;
+  try {
+    if (fs.statSync(indexPath).size > 128 * 1024) throw new Error('扩展清单过大');
+    const index = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+    if (index.version !== 1 || !Array.isArray(index.entries) || index.entries.length > 100) {
+      throw new Error('不支持的扩展清单');
+    }
+    const root = fs.realpathSync(extraDir);
+    const used = new Set();
+    const entries = index.entries.filter((entry) => {
+      if (
+        !entry ||
+        typeof entry.text !== 'string' ||
+        !entry.text.trim() ||
+        entry.text.length > 300 ||
+        typeof entry.file !== 'string' ||
+        !/^[a-z0-9-]+\.(mp3|ogg)$/.test(entry.file) ||
+        used.has(entry.file) ||
+        !['happy', 'shy', 'sad', 'excited', 'sleepy'].includes(entry.emotion) ||
+        ![null, 'idle', 'wave', 'jump', 'laugh'].includes(entry.motion) ||
+        !Number.isInteger(entry.durationMs) ||
+        entry.durationMs < 1000 ||
+        entry.durationMs > 30000
+      )
+        return false;
+      const hours = entry.hours;
+      if (
+        hours != null &&
+        !(
+          Array.isArray(hours) &&
+          hours.length === 2 &&
+          hours.every(Number.isInteger) &&
+          hours[0] >= 0 &&
+          hours[0] < hours[1] &&
+          hours[1] <= 24
+        )
+      )
+        return false;
+      try {
+        const audioPath = fs.realpathSync(path.join(extraDir, entry.file));
+        if (path.dirname(audioPath) !== root || !fs.statSync(audioPath).isFile()) return false;
+      } catch {
+        return false;
+      }
+      used.add(entry.file);
+      return true;
+    });
+    const n = manifest.lines.length;
+    return {
+      ...manifest,
+      lines: [...manifest.lines, ...entries.map((e) => e.text)],
+      voices: [...manifest.voices, ...entries.map((e) => `extra/${e.file}`)],
+      lineEmotions: [
+        ...Array.from({ length: n }, (_, i) => manifest.lineEmotions?.[i] ?? 'happy'),
+        ...entries.map((e) => e.emotion),
+      ],
+      lineMotions: [
+        ...Array.from({ length: n }, (_, i) => manifest.lineMotions?.[i] ?? null),
+        ...entries.map((e) => e.motion),
+      ],
+      lineDurationsMs: [
+        ...Array.from({ length: n }, (_, i) => manifest.lineDurationsMs?.[i] ?? 0),
+        ...entries.map((e) => e.durationMs),
+      ],
+      lineHours: [
+        ...Array.from({ length: n }, (_, i) => manifest.lineHours?.[i] ?? null),
+        ...entries.map((e) => e.hours ?? null),
+      ],
+    };
+  } catch (error) {
+    console.warn('⚠️ 本地扩展语音加载失败，继续使用原有台词：', error.message);
+    return manifest;
+  }
 }
 
 /**

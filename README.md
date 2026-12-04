@@ -63,7 +63,7 @@ yoimiya-desktop-widget/
 ├── llm.js                     ← DeepSeek 兼容客户端（SSE 流式 + JSON 三元组解析 + 流式切句）
 ├── preferences.js             ← 偏好设置（默认值 / 校验 / 免打扰时段）
 ├── speech-pipeline.js         ← AI 回复的逐句合成与播放队列
-├── tts.js                     ← GPT-SoVITS api_v2 客户端（服务不在线时自动改用本地语音）
+├── tts.js                     ← GPT-SoVITS api_v2 客户端（不可用时可回退系统朗读）
 ├── chat-history.js            ← 输入条的多轮对话历史（主进程内存，30 分钟过期）
 ├── yoimiya-transparent.gif     ← 原形态：透明背景 GIF（默认形象）
 ├── characters/yoimiya/        ← ★ 角色包（换角色 = 换目录，渲染层零改动）
@@ -73,6 +73,8 @@ yoimiya-desktop-widget/
 │   └── voices/voice1-5.mp3    ← 官方语音（小写 .mp3，asar 兼容）
 ├── tray-icon.png / -32.png    ← 托盘图标（16×16 + 32×32 高 DPI）
 ├── scripts/                   ← 构建 / 启动器 / 自检脚本
+│   ├── fetch_bwiki_voices.py   ← 按链接清单下载语音 / 从 WIKI 更新链接（Python 标准库）
+│   ├── prepare_widget_voices.py ← 把精选的 18 条录音加入本地挂件
 │   ├── check-preload.js       ← 启动自检（npm run test:preload）
 │   ├── pack-green.ps1         ← 打绿色包（npm run build:green）
 │   ├── fullscreen-monitor.ps1 ← 全屏避让用的辅助进程（应用运行时调用）
@@ -85,6 +87,7 @@ yoimiya-desktop-widget/
 ├── tests/                     ← node --test 单元测试
 ├── docs/art/                  ← 立绘素材的提示词与制作记录
 ├── docs/poc/                  ← AI 对话 / 语音克隆的实验记录与 Live2D 实验页面
+├── docs/voices/               ← 官方语音的来源与直链清单（音频不入库）
 ├── .env.local                 ← AI 对话接口配置（可选，自行创建）
 ├── build/icon.ico             ← 应用图标
 └── package.json
@@ -98,9 +101,10 @@ yoimiya-desktop-widget/
 
 ### 环境要求
 
-- [Node.js](https://nodejs.org/) ≥ 18
+- [Node.js](https://nodejs.org/) 24（与 CI 一致）；也支持 20.19+ 的 20.x、22.13+ 的 22.x
 - npm（随 Node.js 安装）
 - Windows 10 / 11
+- 可选：Python ≥ 3.10，仅下载额外语音及运行下载脚本测试时需要；日常启动挂件不需要
 
 ### 安装与启动
 
@@ -218,6 +222,9 @@ npm install
 
 ### 配置 `.env.local`（项目根目录）
 
+推荐先用右键 →「偏好设置」填写接口地址、模型和 Key，保存后再勾选「AI 对话」。
+也可以把仓库的 `.env.example` 复制为 `.env.local`，在本地填写；设置页保存的值优先于该文件。
+
 ```ini
 DEEPSEEK_API_KEY=sk-xxxx
 DEEPSEEK_MODEL=deepseek-flash
@@ -235,7 +242,7 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 
 右键宵宫 → 勾选「⌨️ 和宵宫聊天」，窗口底部出现输入条（需要先开启「💬 AI 对话」）：
 
-- **打字**：输入后回车发送。支持连续多轮，宵宫会记住最近 30 分钟内聊过的内容；
+- **打字**：输入后回车发送。支持连续多轮，保留最近 30 分钟内最多 10 轮对话；
   点击角色（戳一戳）和主动搭话不算在对话里
 - **语音输入（预告）**：输入条左侧的 🎤 目前只是功能预告入口，点击会提示「敬请期待」；现在请打字
 - 输入条开着时，整点问候、待机自言自语和主动搭话都不会插进来；Esc 或再点一次菜单项收起
@@ -278,8 +285,54 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 
 ### 替换语音
 
-将 MP3 文件放入 `characters/yoimiya/voices/`，命名 `voice1.mp3` `voice2.mp3` …
-（**扩展名统一小写 `.mp3`**——打包后 asar 虚拟文件系统区分大小写）。
+将 MP3 / Ogg 文件放入 `characters/yoimiya/voices/`，在角色清单的 `voices` 数组填写对应文件名。
+扩展名使用小写 `.mp3` / `.ogg`，文件名与清单大小写一致（打包后 asar 虚拟文件系统区分大小写）。
+
+想要更多官方语音（早晚问候、战斗、受击等共 74 句）？来源页面与批量下载方法见 [docs/voices/2026-12-04-bwiki-voices.md](docs/voices/2026-12-04-bwiki-voices.md)。
+
+安装 Python 3.10 或更高版本后，在项目根目录执行：
+
+```powershell
+python scripts/fetch_bwiki_voices.py --from-list docs/voices/2026-12-04-yoimiya-zh-links.txt
+# 已安装 Node.js 时也可用：npm.cmd run voices:download
+```
+
+默认保存到 `.source-assets/bwiki-voices/宵宫/`。已存在且能识别的文件会跳过；失败返回非零退出码，修复网络后原命令重跑即可。脚本只用 Python 标准库，无需 pip 安装依赖。
+
+这 74 条是**可选的本地语音素材库**，原始下载不上传仓库，也不进入安装包。
+仓库保存下载与准备脚本、[来源说明](docs/voices/2026-12-04-bwiki-voices.md)、[74 条直链清单](docs/voices/2026-12-04-yoimiya-zh-links.txt)和[挂件精选台词](docs/voices/widget-voice-selection.json)。
+其中 5 条虽以 `.mp3` 作为下载链接后缀，内容实际是 Ogg；脚本会按真实格式保存为 `.ogg`，不要直接改后缀冒充 MP3。
+
+要把精选语音加入挂件，执行：
+
+```powershell
+npm.cmd run voices:prepare
+# 也可直接运行：python scripts/prepare_widget_voices.py
+```
+
+脚本优先复用本地素材，缺少时仅下载精选的 18 条，不必先下载全部 74 条。完整保留适合日常弹出的短录音，
+包括讲故事、金鱼、阳光、早午晚问候、烟花、宝箱和出发；跳过受击、倒下和与默认语音重复的条目。
+文件保存在 `characters/yoimiya/voices/extra/`，重启挂件后自动追加为 **23 条**，原有五条保留。
+早安只在 05:00–11:00、午饭只在 11:00–14:00、晚间问候只在 18:00–24:00 参与随机抽取（本机时间，结束时间不含）；
+气泡按录音时长延长显示。文字与原录音对应，MP3 / Ogg 保持原格式，无需 ffmpeg 或 GPT-SoVITS。
+
+这些是本地台词池：关闭「AI 对话」后点击角色即可体验；开启 AI 时，点击优先生成新回复，合成音色仍取决于语音服务配置。
+扩展目录受 Git 忽略，但会随**本机后续构建**的程序打包。GitHub 干净检出和 CI 构建默认仍只有五条；
+想恢复五条时，将 `voices/extra/manifest.json` 改名后重启即可。准备脚本不会修改基础角色清单，扩展缺失或损坏也不会阻止启动。
+
+GPT-SoVITS 的现有可选接线和[部署指南](docs/gpt-sovits-setup.md)保留，角色音色微调留待后续进行，不是运行挂件的前提。
+
+### 哪些文件进入仓库
+
+| 收录   | 内容                                                                                     |
+| ------ | ---------------------------------------------------------------------------------------- |
+| 保留   | 程序代码、测试、构建与获取资源的脚本、README 与文档、`.env.example`                      |
+| 保留   | 挂件运行所需的透明 GIF、六张情绪 WebP、图标、默认 5 条 MP3，以及已有 AI 立绘源图         |
+| 仅本地 | 额外下载的 74 条语音、下载记录与参考音频（均在 `.source-assets/`）                       |
+| 仅本地 | 精选扩展录音及生成清单（`characters/yoimiya/voices/extra/`）；本机构建时可带入程序       |
+| 仅本地 | API Key（`.env.local`）、GPT-SoVITS 整合包与模型权重、`node_modules/`、`dist/`、快捷方式 |
+
+AI 立绘源图保留在 Git 中供修改，但 `characters/**/source/**` 不进入安装包。
 
 ### 替换角色形象
 
@@ -314,7 +367,7 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 │  BrowserWindow  透明 / 无边框 / 置顶                          │
 │  Tray           系统托盘                                      │
 │  Menu           右键上下文菜单                                 │
-│  screen         全屏检测（仅挂件所在显示器 / workArea 启发式）     │
+│  screen         显示器工作区 / 前台窗口辅助进程检测全屏         │
 │  setIgnoreMouseEvents  点击穿透（事件驱动 + 全屏隐藏期间锁定）     │
 │  拖拽           getCursorScreenPoint 绝对坐标 + 工作区边界钳制    │
 │  IPC            与渲染进程双向通信                              │
@@ -333,18 +386,22 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 
 ### npm 脚本
 
-| 命令                   | 用途                                                  |
-| ---------------------- | ----------------------------------------------------- |
-| `npm start`            | 启动开发版                                            |
-| `npm run start:win`    | 启动（强制清除 ELECTRON_RUN_AS_NODE）                 |
-| `npm run dev`          | 启动 + 开发者工具                                     |
-| `npm test`             | 单元测试（node --test）                               |
-| `npm run test:preload` | 启动自检（真实加载页面，检查立绘与 preload 是否正常） |
-| `npm run lint`         | ESLint 检查                                           |
-| `npm run format`       | Prettier 格式化                                       |
-| `npm run build:green`  | 构建绿色免安装包 zip（推荐分发用）                    |
-| `npm run build:dir`    | 只构建 `dist/win-unpacked/` 文件夹                    |
-| `npm run build`        | 构建单文件 portable exe（需 GitHub 连通）             |
+| 命令                      | 用途                                                  |
+| ------------------------- | ----------------------------------------------------- |
+| `npm start`               | 启动开发版                                            |
+| `npm run start:win`       | 启动（强制清除 ELECTRON_RUN_AS_NODE）                 |
+| `npm run dev`             | 启动 + 开发者工具                                     |
+| `npm test`                | 单元测试（node --test）                               |
+| `npm run test:preload`    | 启动自检（真实加载页面，检查立绘与 preload 是否正常） |
+| `npm run test:voices`     | 语音下载脚本离线测试（需要 Python ≥ 3.10，不联网）    |
+| `npm run voices:download` | 按公开清单获取 74 条可选语音，默认保存到本地忽略目录  |
+| `npm run voices:refresh`  | 重新提取 WIKI 链接，不下载音频                        |
+| `npm run voices:prepare`  | 准备精选 18 条录音，追加到本地挂件（无模型依赖）      |
+| `npm run lint`            | ESLint 检查                                           |
+| `npm run format`          | Prettier 格式化                                       |
+| `npm run build:green`     | 构建绿色免安装包 zip（推荐分发用）                    |
+| `npm run build:dir`       | 只构建 `dist/win-unpacked/` 文件夹                    |
+| `npm run build`           | 构建单文件 portable exe（需 GitHub 连通）             |
 
 ---
 

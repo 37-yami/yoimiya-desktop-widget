@@ -29,6 +29,14 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Setup Python for voice download checks
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Voice downloader tests (offline)
+        run: npm run test:voices
+
       - name: Preload regression check（沙箱 preload 必须可用）
         run: npm run test:preload
 

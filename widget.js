@@ -255,8 +255,7 @@
    * 播放与台词索引对应的音频文件
    *
    * 映射规则：
-   *   MESSAGES 数组索引 i  →  音频文件 voice{i+1}.mp3
-   *   例如：i=0 → voice1.mp3，i=4 → voice5.mp3
+   *   MESSAGES 数组索引 i → VOICE_FILES[i]（包括可选的 extra/ 扩展语音）
    *
    * 容错设计：
    *   - 如果 isSoundEnabled 为 false，直接跳过
@@ -274,7 +273,7 @@
     stopAudio();
 
     // ---- 构建音频文件路径（绝对 URL，asar 内也可正确解析） ----
-    // 语音文件名来自角色包 manifest（全小写 .mp3，asar 内大小写敏感）
+    // 语音文件名来自角色包 manifest，支持 MP3 / Ogg，asar 内大小写敏感
     const voiceFile = VOICE_FILES[messageIndex];
     if (!voiceFile) return; // 角色包没有这条语音 → 静默跳过
     const audioPath = new URL(`${characterRoot}/voices/${voiceFile}`, window.location.href).href;
@@ -341,6 +340,8 @@
   /** 每条本地台词自带的情绪 / 动作（manifest 的 lineEmotions / lineMotions，可选） */
   const LINE_EMOTIONS = Array.isArray(character?.lineEmotions) ? character.lineEmotions : [];
   const LINE_MOTIONS = Array.isArray(character?.lineMotions) ? character.lineMotions : [];
+  const LINE_HOURS = Array.isArray(character?.lineHours) ? character.lineHours : [];
+  const LINE_DURATIONS = Array.isArray(character?.lineDurationsMs) ? character.lineDurationsMs : [];
 
   /** 第 i 条台词的情绪：标注合法则用，否则回落 happy */
   function lineEmotionAt(i) {
@@ -373,7 +374,14 @@
       lastMessageIndex = 0;
       return { index: 0, text: MESSAGES[0] };
     }
-    const notLast = MESSAGES.map((_, i) => i).filter((i) => i !== lastMessageIndex);
+    const hour = new Date().getHours();
+    const eligible = MESSAGES.map((_, i) => i).filter((i) => {
+      const hours = LINE_HOURS[i];
+      return !hours || (hour >= hours[0] && hour < hours[1]);
+    });
+    const candidates = eligible.length ? eligible : [0];
+    const different = candidates.filter((i) => i !== lastMessageIndex);
+    const notLast = different.length ? different : candidates;
     const changed = notLast.filter((i) => lineEmotionAt(i) !== currentEmotion);
     const pool = changed.length > 0 ? changed : notLast;
     const idx = pool[Math.floor(Math.random() * pool.length)];
@@ -452,7 +460,7 @@
    * 完整执行流程：
    *   ① 随机抽取一句新台词 → 填入气泡
    *   ② 播放对应的音频文件（如已启用）
-   *   ③ 清除旧计时器，重新开始 4 秒倒计时
+   *   ③ 清除旧计时器，根据台词时长重新倒计时
    *   ④ 添加 .show 类，触发弹入动画（bubbleBounceIn）
    *
    * 注意：
@@ -469,8 +477,9 @@
     // ② 播放对应的音频
     playAudioForMessage(index);
 
-    // ③ 重置 4 秒自动隐藏计时器
-    resetAutoHideTimer();
+    // ③ 长台词保留到录音结束之后，静音时也有足够阅读时间
+    const duration = Number.isFinite(LINE_DURATIONS[index]) ? LINE_DURATIONS[index] : 0;
+    resetAutoHideTimer(Math.max(AUTO_HIDE_DELAY, Math.min(30000, duration) + 800));
 
     // ③' 本地台词自带的情绪与动作（manifest 标注）→ 立绘姿势、气泡配色、动作随之变化
     applyEmotion(lineEmotionAt(index), lineMotionAt(index));

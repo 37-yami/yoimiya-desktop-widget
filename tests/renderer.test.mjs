@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const manifest = require('../characters/yoimiya/manifest.json');
 
-async function renderer() {
+async function renderer({ character = manifest, hour } = {}) {
   const elements = new Map();
   const listeners = new Map();
   const timers = new Map();
@@ -57,7 +57,7 @@ async function renderer() {
     return elements.get(id);
   };
   const api = {
-    getCharacter: () => manifest,
+    getCharacter: () => character,
     getEmotionSprites: () => manifest.emotionSprites,
     getSettings: async () => ({ aiChatEnabled: true, soundEnabled: true, volume: 100 }),
     llmChat: (text, id, options) => {
@@ -137,6 +137,15 @@ async function renderer() {
     console: { log() {}, warn() {} },
     URL,
     Blob,
+    ...(hour === undefined
+      ? {}
+      : {
+          Date: class extends Date {
+            getHours() {
+              return hour;
+            }
+          },
+        }),
     Audio: class extends Element {
       play() {
         plays++;
@@ -181,6 +190,32 @@ async function renderer() {
     widget: () => context.window.__widget,
   };
 }
+
+test('optional greetings respect local hours and longer recordings retain their bubble', async () => {
+  const character = {
+    ...manifest,
+    lines: ['morning', 'evening'],
+    voices: ['extra/morning.mp3', 'extra/evening.ogg'],
+    lineHours: [
+      [5, 11],
+      [18, 24],
+    ],
+    lineDurationsMs: [7940, 11000],
+    lineEmotions: ['happy', 'excited'],
+    lineMotions: ['wave', null],
+  };
+  for (const [hour, text, delay] of [
+    [8, 'morning', 8740],
+    [21, 'evening', 11800],
+  ]) {
+    const r = await renderer({ character, hour });
+    r.widget().showBubble();
+    assert.equal(r.element('bubbleText').textContent, text);
+    assert.ok([...r.timers.values()].some((timer) => timer.ms === delay));
+    r.widget().showBubble();
+    assert.equal(r.element('bubbleText').textContent, text, 'one eligible line must remain usable');
+  }
+});
 
 test('thinking survives 4s and a late sentence restores visible bubble', async () => {
   const r = await renderer();

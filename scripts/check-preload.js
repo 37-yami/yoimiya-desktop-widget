@@ -133,6 +133,26 @@ app.whenReady().then(async () => {
     const sprites = api && api.getEmotionSprites ? api.getEmotionSprites() : null;
     state.hasEmotionSprites = Boolean(sprites);
     state.spriteCount = sprites ? Object.keys(sprites).length : 0;
+    const character = api && api.getCharacter ? api.getCharacter() : null;
+    const voices = character?.voices || [];
+    state.voiceCount = voices.length;
+    state.voiceFailed = [];
+    await Promise.all(voices.map((file) => new Promise((done) => {
+      const audio = new Audio();
+      const timer = setTimeout(() => finish(false), 8000);
+      function finish(ok) {
+        clearTimeout(timer);
+        audio.onloadedmetadata = audio.onerror = null;
+        audio.removeAttribute('src');
+        audio.load();
+        if (!ok) state.voiceFailed.push(file);
+        done();
+      }
+      audio.preload = 'metadata';
+      audio.onloadedmetadata = () => finish(Number.isFinite(audio.duration) && audio.duration > 0);
+      audio.onerror = () => finish(false);
+      audio.src = new URL((api.characterDirName || 'characters/yoimiya') + '/voices/' + file, window.location.href).href;
+    })));
     state.spriteFailed = [];
     if (sprites) {
       await Promise.all(Object.entries(sprites).map(([pose, src]) => new Promise((done) => {
@@ -206,6 +226,11 @@ app.whenReady().then(async () => {
   check(info.electronMode && info.bodyElectronMode, '透明桌面模式类已生效（electron-mode）');
   check(info.spriteLoaded, '角色立绘加载成功', info.spriteSrc);
   check(info.characterName === 'yoimiya', '角色包经 IPC 下发成功', String(info.characterName));
+  check(
+    info.voiceCount >= 5 && info.voiceFailed.length === 0,
+    '本地台词音频均可解码（' + info.voiceCount + ' 条）',
+    info.voiceFailed.join(',')
+  );
   check(info.bubbleShown, '欢迎气泡已显示');
 
   // ---- 形态：原形态（默认）/ AI 形态（manifest.emotionSprites）----
