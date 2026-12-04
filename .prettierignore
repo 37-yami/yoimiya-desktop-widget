@@ -4,3 +4,6 @@ release/
 build/
 package-lock.json
 yoimiya-transparent.gif
+
+# GPT-SoVITS 本地语音服务
+GPT-SoVITS/

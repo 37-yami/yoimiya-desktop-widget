@@ -21,8 +21,11 @@ Thumbs.db
 .env
 .env.local
 
-# ����Դ�زģ��������ã�����⣩
+# 本地源素材（重生成用，不入库）
 .source-assets/
 
-# Python ����
+# Python 缓存
 __pycache__/
+
+# GPT-SoVITS 本地语音服务（数 GB，仅本机使用）
+GPT-SoVITS/
