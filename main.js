@@ -43,7 +43,13 @@ const {
 } = require('./config');
 const { initStore, getSetting, setSetting } = require('./store');
 const { buildCharacterPack, registerCharacterIpc, normalizeSpriteMode } = require('./character');
-const { loadLlmConfig, chatComplete, parseLlmJson, TextFieldStreamer } = require('./llm');
+const {
+  loadLlmConfig,
+  chatComplete,
+  parseLlmJson,
+  TextFieldStreamer,
+  truncateUtf16,
+} = require('./llm');
 const { checkTtsHealth, ttsLocal } = require('./tts');
 const { createSpeechPipeline } = require('./speech-pipeline');
 const {
@@ -53,6 +59,8 @@ const {
   validBaseUrl,
 } = require('./preferences');
 const { coversDisplay, createFullscreenMonitor } = require('./fullscreen');
+const { createVoiceInput } = require('./voice-input');
+const { createChatHistory } = require('./chat-history');
 
 // 设置持久化（electron-store，写入 userData/widget-settings.json）
 initStore();
@@ -157,6 +165,20 @@ function openSettings() {
   });
 }
 
+/**
+ * 打开/关闭聊天输入条（右键菜单与渲染层共用这一个状态）。
+ * 打开时把挂件窗口带到前台——输入条需要键盘焦点。
+ */
+function setChatPanelOpen(open) {
+  chatPanelOpen = Boolean(open);
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (chatPanelOpen) {
+    mainWindow.focus();
+    mainWindow.webContents.focus();
+  }
+  mainWindow.webContents.send(chatPanelOpen ? 'open-chat-panel' : 'close-chat-panel');
+}
+
 // 菜单可切换的状态（与渲染进程通过 IPC 同步；初始值从持久化设置恢复）
 let soundEnabled = getSetting('soundEnabled'); // 音效开关
 let autoHideOnFullscreen = getSetting('autoHideOnFullscreen'); // 全屏时自动隐藏
@@ -187,6 +209,19 @@ let llmConfig = loadLlmConfig(); // .env.local / 环境变量
 let llmFailCount = 0;
 let llmSuspended = false; // 连续失败 ≥3 次后本次运行期内停用（如 401/断网），避免每次点击都打一次失败请求
 let activeReply = null;
+/** 输入条里的多轮对话历史：只记打字/语音发起的轮次，戳一戳和主动搭话不算 */
+const chatHistory = createChatHistory();
+/** 聊天输入条是否展开（右键菜单的勾选状态与渲染层保持同步） */
+let chatPanelOpen = false;
+
+// 语音输入辅助进程（PowerShell + Windows 自带语音识别）；事件原样转发给挂件窗口
+const voiceInput = createVoiceInput({
+  onEvent: (event) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('voice-input-event', event);
+    }
+  },
+});
 
 function cancelAiReply() {
   activeReply?.controller.abort();
@@ -200,8 +235,10 @@ function llmAvailable() {
 /**
  * 调用 LLM 生成回复；流式增量经 TextFieldStreamer 切句后
  * 即时推送给渲染进程（第一句话不必等整个 JSON 收完）。
+ * @param {Array<{role: string, content: string}>} history 之前的对话轮次（输入条的多轮对话才传）
+ * @returns {Promise<{reply: object, raw: string}>} 解析后的三元组 + 模型原始输出（原始输出用于记入对话历史）
  */
-async function runLlmReply(userText, request, onSentence = () => {}) {
+async function runLlmReply(userText, request, onSentence = () => {}, history = []) {
   if (!llmAvailable()) throw new Error('LLM 未启用（无 key 或已因连续失败停用）');
   const streamer = new TextFieldStreamer();
   const sendSentence = (s) => {
@@ -218,6 +255,7 @@ async function runLlmReply(userText, request, onSentence = () => {}) {
   try {
     const full = await chatComplete(llmConfig, {
       userText,
+      history,
       signal: request.controller.signal,
       onDelta: (delta) => {
         for (const s of streamer.feed(delta)) sendSentence(s);
@@ -227,7 +265,7 @@ async function runLlmReply(userText, request, onSentence = () => {}) {
     const parsed = parseLlmJson(full);
     if (!parsed) throw new Error('LLM 回复无法解析为 JSON 三元组');
     llmFailCount = 0;
-    return parsed;
+    return { reply: parsed, raw: full };
   } catch (err) {
     if (request.controller.signal.aborted) throw err;
     llmFailCount += 1;
@@ -378,12 +416,26 @@ function buildContextMenu() {
       enabled: llmAvailable(),
       click: (menuItem) => {
         aiChatEnabled = menuItem.checked;
-        if (!aiChatEnabled) cancelAiReply();
+        if (!aiChatEnabled) {
+          cancelAiReply();
+          chatHistory.clear(); // 关掉 AI 对话 = 结束这段对话
+        }
         setSetting('aiChatEnabled', aiChatEnabled); // 💾 持久化
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('ai-chat-toggled', aiChatEnabled);
         }
       },
+    },
+    {
+      label: !llmAvailable()
+        ? '⌨️ 和宵宫聊天（未配置/已停用）'
+        : aiChatEnabled
+          ? '⌨️ 和宵宫聊天'
+          : '⌨️ 和宵宫聊天（先勾选 AI 对话）',
+      type: 'checkbox',
+      checked: chatPanelOpen,
+      enabled: aiChatEnabled && llmAvailable(),
+      click: (menuItem) => setChatPanelOpen(menuItem.checked),
     },
     {
       label: '⚙️ 偏好设置（AI / 声音 / 免打扰）',
@@ -468,6 +520,7 @@ function checkFullscreenOnce() {
       mainWindow.setIgnoreMouseEvents(true); // 不带 forward：隐形期间不接收任何鼠标事件
       stopInertia();
       cancelAiReply();
+      voiceInput.stop({ immediate: true }); // 为全屏应用让路时同样不占麦克风
       // 通知渲染层进入"隐藏"状态（暂停音频/抑制系统台词与主动搭话外放）
       mainWindow.webContents.send('window-hidden');
     }
@@ -622,6 +675,7 @@ function hideWindowToTray() {
   if (mainWindow && !mainWindow.isDestroyed()) {
     hiddenManually = true;
     cancelAiReply();
+    voiceInput.stop({ immediate: true }); // 藏进托盘时不继续占着麦克风
     // 若隐藏时拖拽尚未结束，清理主进程拖拽状态与惯性滑行
     dragState = null;
     stopInertia();
@@ -756,8 +810,14 @@ function createWindow() {
   });
 
   mainWindow.loadFile('yoimiya-widget.html');
-  mainWindow.webContents.on('did-start-loading', cancelAiReply);
-  mainWindow.webContents.on('render-process-gone', cancelAiReply);
+  // 页面重载 / 渲染进程崩溃：进行中的回复、语音监听和输入条状态都要收掉
+  const resetRendererInteractions = () => {
+    cancelAiReply();
+    voiceInput.stop({ immediate: true });
+    chatPanelOpen = false;
+  };
+  mainWindow.webContents.on('did-start-loading', resetRendererInteractions);
+  mainWindow.webContents.on('render-process-gone', resetRendererInteractions);
 
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
@@ -774,6 +834,8 @@ function createWindow() {
 
   // ---- 🖱️ 右键自定义菜单（禁用浏览器默认右键） ----
   mainWindow.webContents.on('context-menu', (e) => {
+    // 聊天输入框里保留系统菜单（要能右键粘贴）；其余位置用自定义菜单
+    if (e.params?.isEditable) return;
     e.preventDefault(); // 阻止浏览器默认右键菜单
     const menu = buildContextMenu(); // 动态构建（确保勾选状态最新）
     menu.popup({ window: mainWindow });
@@ -877,6 +939,25 @@ ipcMain.handle('set-sprite-mode', (_event, mode) => setSpriteMode(mode));
 //              返回值 tts 字段标记 'pending'（等音频）/ 'local'（本地 MP3）
 // ============================================================
 ipcMain.on('cancel-ai-reply', () => cancelAiReply());
+
+// ---- 聊天输入条 / 语音输入 ----
+/** 挂件窗口是否有效，且事件确实来自它（设置页等其它窗口无权操作输入条和麦克风） */
+function fromWidgetWindow(sender) {
+  return Boolean(mainWindow && !mainWindow.isDestroyed() && sender === mainWindow.webContents);
+}
+ipcMain.on('chat-panel-closed', (event) => {
+  if (fromWidgetWindow(event.sender)) chatPanelOpen = false;
+});
+// 藏进托盘 / 为全屏应用让路期间不开麦
+ipcMain.handle('voice-input-start', (event) => {
+  if (!fromWidgetWindow(event.sender)) throw new Error('无权使用语音输入');
+  if (hiddenManually || fullscreenHidden) return false;
+  return voiceInput.start();
+});
+ipcMain.handle('voice-input-stop', (event) => {
+  if (!fromWidgetWindow(event.sender)) throw new Error('无权使用语音输入');
+  voiceInput.stop();
+});
 ipcMain.handle('get-preferences', (event) => {
   if (event.sender !== settingsWindow?.webContents) throw new Error('无权访问设置');
   return publicPreferences();
@@ -909,6 +990,7 @@ ipcMain.handle('save-preferences', (event, values) => {
     llmConfig = loadRuntimeLlmConfig();
     llmFailCount = 0;
     llmSuspended = false;
+    chatHistory.clear(); // 换了模型或接口 = 新的一段对话
     mainWindow?.webContents.send('preferences-changed', preferences);
     mainWindow?.webContents.send('ai-chat-toggled', aiChatEnabled && llmAvailable());
     return { ok: true, preferences: publicPreferences() };
@@ -916,7 +998,12 @@ ipcMain.handle('save-preferences', (event, values) => {
     return { ok: false, error: err.message };
   }
 });
-ipcMain.handle('llm-chat', async (_event, userText, requestId) => {
+ipcMain.handle('llm-chat', async (event, userText, requestId, options = {}) => {
+  // chat：输入条发起的正式对话——带上最近几轮历史，且失败时不回落本地台词
+  const chat = Boolean(options?.chat);
+  const text = truncateUtf16(String(userText || ''), 300);
+  if (chat && !fromWidgetWindow(event.sender)) throw new Error('无权访问');
+  if (chat && !aiChatEnabled) return { ok: false, error: 'AI 对话没有开启' };
   if (!aiChatEnabled || hiddenManually || fullscreenHidden) return { ok: false, cancelled: true };
   cancelAiReply();
   const request = { id: requestId, controller: new AbortController() };
@@ -946,10 +1033,14 @@ ipcMain.handle('llm-chat', async (_event, userText, requestId) => {
     send: (event) => mainWindow.webContents.send('tts-audio', event),
   });
   try {
-    const reply = await runLlmReply(String(userText || '').slice(0, 300), request, (text) =>
-      pipeline.push(text)
+    const { reply, raw } = await runLlmReply(
+      text,
+      request,
+      (sentence) => pipeline.push(sentence),
+      chat ? chatHistory.forRequest() : []
     );
     if (request.controller.signal.aborted) return { ok: false, cancelled: true };
+    if (chat) chatHistory.push(text, raw);
     pipeline
       .drain()
       .catch(() => {})

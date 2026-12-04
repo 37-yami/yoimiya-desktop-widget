@@ -67,13 +67,30 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // ---- LLM 对话（P1：DeepSeek 流式） ----
-  llmChat: (userText, requestId) => ipcRenderer.invoke('llm-chat', userText, requestId),
+  // options.chat = true：输入条发起的正式对话（主进程会带上最近几轮历史）
+  llmChat: (userText, requestId, options) =>
+    ipcRenderer.invoke('llm-chat', userText, requestId, options),
   cancelAiReply: () => ipcRenderer.send('cancel-ai-reply'),
   onLlmSentence: (callback) => {
     ipcRenderer.on('llm-sentence', (_event, sentence) => callback(sentence));
   },
   onAiChatToggled: (callback) => {
     ipcRenderer.on('ai-chat-toggled', (_event, enabled) => callback(enabled));
+  },
+
+  // ---- 聊天输入条 + 语音输入（右键菜单唤起；语音由主进程的 PowerShell 辅助进程识别） ----
+  onOpenChatPanel: (callback) => {
+    ipcRenderer.on('open-chat-panel', () => callback());
+  },
+  onCloseChatPanel: (callback) => {
+    ipcRenderer.on('close-chat-panel', () => callback());
+  },
+  // 输入条被渲染层收起时上报，让右键菜单的勾选状态同步
+  chatPanelClosed: () => ipcRenderer.send('chat-panel-closed'),
+  startVoiceInput: () => ipcRenderer.invoke('voice-input-start'),
+  stopVoiceInput: () => ipcRenderer.invoke('voice-input-stop'),
+  onVoiceInputEvent: (callback) => {
+    ipcRenderer.on('voice-input-event', (_event, payload) => callback(payload));
   },
 
   // ---- 音量滑条（主进程菜单打开，渲染层交互，主进程持久化） ----

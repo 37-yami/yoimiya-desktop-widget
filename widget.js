@@ -57,7 +57,11 @@
     if (window.electronAPI.onAiChatToggled) {
       window.electronAPI.onAiChatToggled((enabled) => {
         aiChatEnabled = Boolean(enabled);
-        if (!aiChatEnabled) cancelAiRequest();
+        if (enabled) aiSuspended = false; // 重新连接或重新保存设置后，主进程会推来 true
+        if (!aiChatEnabled) {
+          cancelAiRequest();
+          closeChatPanel(); // 输入条靠 AI 对话工作，关掉时一并收起
+        }
         console.log('💬 AI 对话已', enabled ? '开启' : '关闭');
       });
     }
@@ -90,6 +94,7 @@
       widgetHidden = true; // 😴 隐藏期间不发系统台词
       cancelAiRequest();
       hideBubble();
+      closeChatPanel(); // 藏起来的时候输入条一并收起（顺带放开麦克风）
     });
 
     // ④ 窗口恢复时不做额外操作（用户点击时自然会触发音频）
@@ -97,6 +102,11 @@
       widgetHidden = false;
       markInteract(); // 恢复视为一次交互，重置 idle 计时
     });
+
+    // ⑧ 聊天输入条（右键菜单唤起）与语音输入事件（主进程的识别辅助进程推来）
+    window.electronAPI.onOpenChatPanel?.(() => openChatPanel());
+    window.electronAPI.onCloseChatPanel?.(() => closeChatPanel());
+    window.electronAPI.onVoiceInputEvent?.((event) => handleVoiceEvent(event));
   }
 
   // ========================================================
@@ -406,6 +416,8 @@
 
   /** 自动隐藏计时器的 ID（用于重置计时） */
   let hideTimer = null;
+  /** 当前这条回复在气泡里停留多久：戳一戳用默认值，输入条里的聊天回复停留更久 */
+  let replyHideDelay = AUTO_HIDE_DELAY;
 
   /**
    * 清除当前的自动隐藏计时器
@@ -424,15 +436,15 @@
   /**
    * 启动（或重置）自动隐藏计时器
    *
-   * 从调用时刻起，AUTO_HIDE_DELAY 毫秒后自动调用 hideBubble()
-   * 每次显示/刷新气泡时都应调用此函数，以确保计时器从头开始
+   * 从调用时刻起，delay 毫秒后自动调用 hideBubble()
+   * （默认用 replyHideDelay：戳一戳 4 秒，输入条里的聊天回复更久）
    */
-  function resetAutoHideTimer() {
+  function resetAutoHideTimer(delay = replyHideDelay) {
     clearAutoHideTimer(); // 先清除旧计时器
     hideTimer = setTimeout(() => {
       // 启动新计时器
       hideBubble();
-    }, AUTO_HIDE_DELAY);
+    }, delay);
   }
 
   /**
@@ -450,7 +462,7 @@
    */
   function showBubble() {
     if (widgetHidden) return;
-    bubble.classList.remove('thinking');
+    bubble.classList.remove('thinking', 'notice');
     // ① 随机抽取台词
     const { index, text } = pickRandomMessage();
     bubbleText.textContent = text;
@@ -503,6 +515,8 @@
 
   /** AI 对话开关（主进程菜单控制 + 设置持久化） */
   let aiChatEnabled = false;
+  /** 连续失败被主进程停用：提示"重新连接 AI"，而不是让人去勾选一个已经勾上的菜单项 */
+  let aiSuspended = false;
   /** 防连点：一次 LLM 请求进行中时忽略新的点击 */
   let aiBusy = false;
   /** 本次 AI 回复已收到的句子（气泡累积显示） */
@@ -522,7 +536,7 @@
   function showAiThinking() {
     aiSentences = [];
     bubbleText.textContent = '（歪头思考中……✨）';
-    bubble.classList.remove('hide');
+    bubble.classList.remove('hide', 'notice');
     bubble.classList.add('thinking');
     void bubble.offsetWidth; // 强制重排，重触发弹入动画
     bubble.classList.add('show');
@@ -533,7 +547,7 @@
   function appendAiSentence(sentence) {
     aiSentences.push(sentence);
     bubbleText.textContent = aiSentences.join('');
-    bubble.classList.remove('thinking', 'hide');
+    bubble.classList.remove('thinking', 'hide', 'notice');
     bubble.classList.add('show');
     pulseTalking();
     resetAutoHideTimer();
@@ -560,9 +574,12 @@
   /**
    * 请求 AI 回复；失败时回落本地台词表（优雅降级，挂件永不因此卡死）
    * @param {string} [contextOverride] 主动搭话等场景的上下文（缺省用戳一戳场景）
+   * @param {{chat?: boolean}} [mode] chat = 输入条里的正式对话（主进程带上最近几轮；失败时不回落本地台词）
    */
-  async function requestAiReply(contextOverride) {
+  async function requestAiReply(contextOverride, { chat = false } = {}) {
     if (aiBusy || widgetHidden || !aiChatEnabled) return;
+    // 聊天回复要在气泡里多留一会儿——读一句话比听一句台词需要更多时间
+    replyHideDelay = chat ? CHAT_REPLY_HIDE_MS : AUTO_HIDE_DELAY;
     stopAudio();
     const requestId = `${Date.now()}-${++aiRequestSequence}`;
     aiRequestId = requestId;
@@ -571,14 +588,22 @@
     try {
       const result = await window.electronAPI.llmChat(
         contextOverride || buildChatContext(),
-        requestId
+        requestId,
+        chat ? { chat: true } : undefined
       );
       if (requestId !== aiRequestId || widgetHidden || !aiChatEnabled) return;
       if (!result || !result.ok) {
         if (result?.cancelled) return;
-        console.warn('⚠️ LLM 失败，回落本地台词：', result && result.error);
+        console.warn('⚠️ LLM 请求失败：', result && result.error);
         cancelAiRequest();
-        if (result?.suspended) aiChatEnabled = false;
+        if (result?.suspended) {
+          aiChatEnabled = false;
+          aiSuspended = true;
+        }
+        if (chat) {
+          recoverFailedChat(contextOverride, result?.error);
+          return;
+        }
         showBubble(); // 本地台词 + 本地语音兜底
         return;
       }
@@ -598,10 +623,219 @@
       if (requestId !== aiRequestId || widgetHidden || !aiChatEnabled) return;
       console.warn('⚠️ llmChat 调用异常，回落本地台词：', err.message);
       cancelAiRequest();
-      showBubble();
+      if (chat) recoverFailedChat(contextOverride, err.message);
+      else showBubble();
     } finally {
       if (requestId === aiRequestId) aiBusy = false;
     }
+  }
+
+  // ========================================================
+  // ⌨️ 聊天输入条 + 🎤 语音输入（右键菜单「和宵宫聊天」唤起）
+  // ========================================================
+
+  const chatBar = document.getElementById('chatBar');
+  const chatInput = document.getElementById('chatInput');
+  const chatMic = document.getElementById('chatMic');
+  const chatSend = document.getElementById('chatSend');
+
+  const CHAT_HINT = '和宵宫说点什么，回车发送';
+  /** 说出一段完整的话之后，静音这么久就自动收尾（不必再点一次麦克风） */
+  const VOICE_IDLE_STOP_MS = 2000;
+  /** 提示类气泡（没连上 AI 等）比台词多留一会儿，够看完 */
+  const NOTICE_HIDE_MS = 8000;
+  /** 输入条里的聊天回复在气泡里停留的时间：戳一戳是 4 秒，聊天的话要够读完 */
+  const CHAT_REPLY_HIDE_MS = 12000;
+
+  let chatOpen = false;
+  /** 语音输入状态：idle 空闲 | starting 正在开麦 | listening 监听中 | stopping 已请求收尾 */
+  let voiceState = 'idle';
+  /** 已确认的识别片段；voiceHypothesis 是正在识别、还没确认的那半句 */
+  let voiceFinals = [];
+  let voiceHypothesis = '';
+  /** 开始听的时候输入框里已有的文字——听到的话接在它后面 */
+  let voicePrefix = '';
+  let voiceIdleTimer = null;
+
+  /** 把几段话拼成一句：上一段结尾已有标点或空格时就不再补逗号 */
+  function joinUtterances(parts) {
+    let out = '';
+    for (const part of parts) {
+      const text = String(part || '').trim();
+      if (!text) continue;
+      if (out && !/[\s,，。.!！?？、…:]$/.test(out)) out += '，';
+      out += text;
+    }
+    return out;
+  }
+
+  /** 提示类气泡（不是宵宫的台词）：斜体、停留更久 */
+  function showNotice(text) {
+    bubble.classList.remove('hide', 'thinking');
+    bubble.classList.add('show', 'notice');
+    bubbleText.textContent = text;
+    clearAutoHideTimer();
+    hideTimer = setTimeout(hideBubble, NOTICE_HIDE_MS);
+  }
+
+  /** 把底层报错翻成一句人话——输入条和气泡放不下原始报错（完整报错在控制台） */
+  function describeLlmError(error) {
+    const message = String(error || '');
+    if (/fetch failed|ECONNREFUSED|ENOTFOUND|getaddrinfo/i.test(message)) return '网络没连上';
+    if (/HTTP 40[13]/.test(message)) return 'Key 不对或没有权限';
+    if (/HTTP 404/.test(message)) return '接口地址不对';
+    if (/HTTP 400/.test(message)) return /model/i.test(message) ? '模型名不对' : '请求被拒绝';
+    if (/HTTP 402/.test(message)) return '账户余额不足';
+    if (/HTTP 429/.test(message)) return '请求太频繁，稍后再试';
+    if (/HTTP 5\d\d/.test(message)) return 'AI 服务端出错了，稍后再试';
+    if (/超时/.test(message)) return '等太久超时了';
+    if (/停用/.test(message)) return 'AI 已停用，请右键「重新连接 AI」';
+    return message.slice(0, 40) || '未知错误';
+  }
+
+  /** 聊天请求失败：你打的话不能丢——放回输入框，并在气泡里说明原因 */
+  function recoverFailedChat(message, error) {
+    chatInput.value = joinUtterances([chatInput.value, message]);
+    showNotice(`（没连上 AI：${describeLlmError(error)}。刚才的话还在输入框里）`);
+  }
+
+  /** 麦克风正在开或在听：这段时间她不能出声，否则会把她说的话识别成用户说的 */
+  function micBusy() {
+    return voiceState !== 'idle';
+  }
+
+  function openChatPanel() {
+    if (chatOpen || widgetHidden) return;
+    chatOpen = true;
+    document.body.classList.add('chat-open');
+    chatInput.placeholder = CHAT_HINT;
+    chatInput.focus();
+  }
+
+  function closeChatPanel() {
+    if (!chatOpen) return;
+    finishVoiceListening();
+    chatOpen = false;
+    document.body.classList.remove('chat-open');
+    chatInput.blur();
+    window.electronAPI?.chatPanelClosed?.(); // 让右键菜单的勾选状态同步
+  }
+
+  /** 发送输入条里的话（回车 / 发送按钮） */
+  function sendChatMessage() {
+    const text = chatInput.value.trim();
+    if (!text) return;
+    if (!aiChatEnabled) {
+      showNotice(
+        aiSuspended
+          ? '（AI 已停用：右键宵宫，点「重新连接 AI」）'
+          : '（AI 对话没有开启：右键宵宫，勾选「AI 对话」）'
+      );
+      return;
+    }
+    // 她正在说的那句作废，转而回应新消息
+    if (aiBusy) cancelAiRequest();
+    chatInput.value = '';
+    markInteract();
+    requestAiReply(text, { chat: true });
+  }
+
+  function updateVoiceUi() {
+    if (voiceState === 'listening') chatMic.classList.add('listening');
+    else chatMic.classList.remove('listening');
+    if (voiceState === 'starting') {
+      chatInput.placeholder = '正在打开麦克风…';
+    } else if (voiceState === 'listening' || voiceState === 'stopping') {
+      // 听到的话直接写进输入框：长句可以滚动看全，也方便边听边改；收尾时只留已确认的部分
+      chatInput.value = joinUtterances([voicePrefix, ...voiceFinals, voiceHypothesis]);
+      chatInput.placeholder = '🎤 请说话…';
+    } else {
+      chatInput.placeholder = CHAT_HINT;
+    }
+  }
+
+  /** 说过一句完整的话之后，只要静音超过 VOICE_IDLE_STOP_MS 就自动收尾 */
+  function scheduleVoiceIdleStop() {
+    if (!voiceFinals.length) return;
+    clearTimeout(voiceIdleTimer);
+    voiceIdleTimer = setTimeout(stopVoiceListening, VOICE_IDLE_STOP_MS);
+  }
+
+  /** 请辅助进程收尾：正在识别的半句还会再送一次最终结果，所以状态等 'end' 事件再清 */
+  function stopVoiceListening() {
+    clearTimeout(voiceIdleTimer);
+    voiceIdleTimer = null;
+    if (voiceState !== 'starting' && voiceState !== 'listening') return;
+    voiceState = 'stopping';
+    window.electronAPI?.stopVoiceInput?.();
+    updateVoiceUi();
+  }
+
+  /** 立刻结束本次监听（不等辅助进程退出）：已确认的话回填输入框，麦克风状态清零 */
+  function finishVoiceListening() {
+    clearTimeout(voiceIdleTimer);
+    voiceIdleTimer = null;
+    const inSession = voiceState !== 'idle';
+    const transcript = joinUtterances(voiceFinals);
+    voiceFinals = [];
+    voiceHypothesis = '';
+    if (voiceState === 'starting' || voiceState === 'listening') {
+      window.electronAPI?.stopVoiceInput?.();
+    }
+    voiceState = 'idle';
+    // 没听到话就还原成原来的文字
+    if (inSession) chatInput.value = joinUtterances([voicePrefix, transcript]);
+    voicePrefix = '';
+    updateVoiceUi();
+  }
+
+  async function startVoiceListening() {
+    if (voiceState !== 'idle' || !window.electronAPI?.startVoiceInput) return;
+    // 她正在说的话会被麦克风录进去再识别出来 → 先停掉进行中的回复和播放
+    if (aiBusy) cancelAiRequest();
+    else stopAudio();
+    voiceFinals = [];
+    voiceHypothesis = '';
+    voicePrefix = chatInput.value.trim();
+    voiceState = 'starting';
+    updateVoiceUi();
+    let started = false;
+    try {
+      started = await window.electronAPI.startVoiceInput();
+    } catch (err) {
+      // 主进程拒绝了（例如挂件刚好被隐藏）：不能把界面卡在"正在开麦"
+      console.warn('语音输入启动被拒绝：', err.message);
+    }
+    if (!started && voiceState === 'starting') {
+      voiceState = 'idle';
+      updateVoiceUi();
+      showNotice('（现在用不了语音输入：需要 Windows 自带的语音识别，并且挂件处于显示状态）');
+    }
+  }
+
+  /** 主进程的识别辅助进程推来的事件 */
+  function handleVoiceEvent(event) {
+    if (!event || voiceState === 'idle') return; // 已收尾后才到的事件一律忽略
+    if (event.type === 'ready') {
+      // 只有"正在开麦"时的 ready 才算数：已经收尾时迟到的 ready 不能把界面翻回监听中
+      if (voiceState !== 'starting') return;
+      voiceState = 'listening';
+    } else if (event.type === 'hypothesis') {
+      voiceHypothesis = String(event.text || '');
+      scheduleVoiceIdleStop();
+    } else if (event.type === 'final') {
+      voiceHypothesis = '';
+      const text = String(event.text || '').trim();
+      if (text) voiceFinals.push(text);
+      scheduleVoiceIdleStop();
+    } else if (event.type === 'error') {
+      showNotice(`（语音输入出错了：${event.message || '未知原因'}）`);
+    } else if (event.type === 'end') {
+      finishVoiceListening();
+      if (chatOpen) chatInput.focus();
+      return;
+    }
+    updateVoiceUi();
   }
 
   // ========================================================
@@ -785,7 +1019,7 @@
 
   if (window.electronAPI && window.electronAPI.onProactiveTrigger) {
     window.electronAPI.onProactiveTrigger((info) => {
-      if (aiBusy || widgetHidden || !autoTalkAllowed()) return;
+      if (aiBusy || widgetHidden || chatOpen || micBusy() || !autoTalkAllowed()) return;
       if (aiChatEnabled && window.electronAPI.llmChat) {
         requestAiReply(buildProactiveContext(info));
       } else {
@@ -1062,7 +1296,7 @@
   function showSystemBubble(text) {
     if (widgetHidden || aiBusy) return;
     bubbleText.textContent = text;
-    bubble.classList.remove('hide', 'thinking');
+    bubble.classList.remove('hide', 'thinking', 'notice');
     void bubble.offsetWidth;
     bubble.classList.add('show');
     resetAutoHideTimer();
@@ -1070,7 +1304,7 @@
 
   /** 系统台词：先按该条自带的情绪联动（立绘 / 气泡 / 动作），再显示气泡 */
   function showSystemBubbleWithEmotion(entry) {
-    if (!entry || widgetHidden || aiBusy || !autoTalkAllowed()) return;
+    if (!entry || widgetHidden || aiBusy || chatOpen || !autoTalkAllowed()) return;
     applyEmotion(entry.emotion, entry.motion || null);
     showSystemBubble(entry.text);
   }
@@ -1141,6 +1375,11 @@
   function isPointOverWidget(clientX, clientY) {
     const r = widget.getBoundingClientRect();
     return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
+  }
+
+  /** 点到了挂件和聊天输入条之外（= 桌面等别处）—— 只有这种点击才收起气泡 */
+  function clickedAwayFromWidget(target) {
+    return !widget.contains(target) && !chatBar.contains(target);
   }
 
   function cancelDragFrame() {
@@ -1230,7 +1469,9 @@
     if (!dragInfo.moved) {
       // 没有移动 → 纯点击（AI 对话开启时走 LLM，否则本地台词）
       triggerSparkle();
-      if (aiChatEnabled && window.electronAPI && window.electronAPI.llmChat) {
+      if (micBusy()) {
+        // 麦克风开着：她不出声，免得把自己的话录进去，只闪一下星星
+      } else if (aiChatEnabled && window.electronAPI && window.electronAPI.llmChat) {
         requestAiReply();
       } else {
         showBubble();
@@ -1245,14 +1486,14 @@
     if (dragInfo) {
       // mousedown 发生在挂件内
       if (!dragInfo.moved && bubble.classList.contains('show')) {
-        if (!widget.contains(e.target)) {
+        if (clickedAwayFromWidget(e.target)) {
           hideBubble(); // 在挂件外松开 → 关闭气泡
         }
       }
       endDrag(e);
     } else {
       // 普通点击（mousedown 不在挂件上）→ 关闭气泡
-      if (bubble.classList.contains('show') && !widget.contains(e.target)) {
+      if (bubble.classList.contains('show') && clickedAwayFromWidget(e.target)) {
         hideBubble();
       }
     }
@@ -1277,6 +1518,45 @@
       forceCancelDrag();
     });
   }
+
+  // ---- 聊天输入条的交互 ----
+  // 输入法选字时按的回车不是"发送"；按住不放的重复按键也不算新指令
+  chatInput.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229 || e.repeat) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      // 边听边按回车：把已经听清的部分一并发出
+      finishVoiceListening();
+      sendChatMessage();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeChatPanel();
+    }
+  });
+  chatInput.addEventListener('input', markInteract);
+  chatSend.addEventListener('click', () => {
+    sendChatMessage();
+    chatInput.focus();
+  });
+  chatMic.addEventListener('click', () => {
+    markInteract();
+    // 点一下开始听；听着的时候再点一下 = 说完了
+    if (voiceState === 'idle') startVoiceListening();
+    else finishVoiceListening();
+    chatInput.focus();
+  });
+  // 按钮不抢键盘焦点：点了 🎤 之后按回车是"发送"，点了 ➤ 之后接着打字不会丢
+  for (const button of [chatMic, chatSend]) {
+    button.addEventListener('mousedown', (e) => e.preventDefault());
+  }
+  // 输入条在挂件容器之外，同样要参与鼠标穿透切换
+  chatBar.addEventListener('mouseenter', () => {
+    window.electronAPI.notifyMouseEnter();
+  });
+  chatBar.addEventListener('mouseleave', () => {
+    if (dragInfo) return;
+    window.electronAPI.notifyMouseLeave();
+  });
 
   // ========================================================
   // 👋 初次加载：自动弹出欢迎台词

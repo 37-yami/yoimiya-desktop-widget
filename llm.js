@@ -231,17 +231,57 @@ class TextFieldStreamer {
 }
 
 // ============================================================
+// 多轮对话历史
+// ============================================================
+
+const HISTORY_ENTRY_LIMIT = 20;
+const HISTORY_CONTENT_LIMIT = 2000;
+
+/**
+ * 按 UTF-16 长度截断，并且不在代理对中间切开——
+ * 否则会留下半个 emoji，请求体里出现非法字符。
+ */
+function truncateUtf16(text, limit) {
+  if (text.length <= limit) return text;
+  return text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '');
+}
+
+/**
+ * 清洗对话历史：只保留 role 为 user/assistant、content 为非空字符串的条目，
+ * 最多 20 条、每条内容截断到 2000 字符。系统指令不能经历史注入。
+ */
+function sanitizeHistory(history) {
+  if (!Array.isArray(history)) return [];
+  const kept = history
+    .filter(
+      (item) =>
+        item &&
+        (item.role === 'user' || item.role === 'assistant') &&
+        typeof item.content === 'string' &&
+        item.content.trim()
+    )
+    .slice(-HISTORY_ENTRY_LIMIT)
+    .map((item) => ({
+      role: item.role,
+      content: truncateUtf16(item.content.trim(), HISTORY_CONTENT_LIMIT),
+    }));
+  // 截掉开头之后，第一条可能变成 assistant：部分 OpenAI 兼容后端不接受这种开头
+  return kept[0]?.role === 'assistant' ? kept.slice(1) : kept;
+}
+
+// ============================================================
 // API 调用（SSE 流式）
 // ============================================================
 
 /**
  * 流式对话补全。返回完整回复文本；onDelta 每收到一段增量即回调。
  * @param {object} config loadLlmConfig() 的结果
- * @param {{userText: string, onDelta?: (s: string) => void, signal?: AbortSignal}} opts
+ * @param {{userText: string, history?: Array<{role: string, content: string}>, onDelta?: (s: string) => void, signal?: AbortSignal}} opts
+ *   history — 之前的对话轮次，位于系统提示与本次 userText 之间
  */
 async function chatComplete(
   config,
-  { userText, onDelta, signal, timeoutMs = 30000, fetchImpl = fetch }
+  { userText, history, onDelta, signal, timeoutMs = 30000, fetchImpl = fetch }
 ) {
   if (!config.apiKey) throw new Error('未配置 DEEPSEEK_API_KEY（LLM 未启用）');
   const deadline = requestDeadline(signal, timeoutMs);
@@ -256,6 +296,7 @@ async function chatComplete(
         model: config.model,
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
+          ...sanitizeHistory(history),
           { role: 'user', content: userText },
         ],
         stream: true,
@@ -315,5 +356,7 @@ module.exports = {
   parseLlmJson,
   SentenceSplitter,
   TextFieldStreamer,
+  sanitizeHistory,
+  truncateUtf16,
   chatComplete,
 };

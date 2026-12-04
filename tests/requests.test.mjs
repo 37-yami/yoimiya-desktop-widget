@@ -86,3 +86,112 @@ test('SSE handles split UTF-8 packets and final line without newline', async () 
   assert.equal(result, content);
   assert.equal(deltas.join(''), content);
 });
+
+/** 记录请求体并返回一段固定 SSE 的假 fetch */
+function recordingFetch(content, sink) {
+  const encoder = new TextEncoder();
+  return async (_url, init) => {
+    sink.body = JSON.parse(init.body);
+    return {
+      ok: true,
+      body: {
+        async *[Symbol.asyncIterator]() {
+          yield encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n`);
+          yield encoder.encode('data: [DONE]\n');
+        },
+      },
+    };
+  };
+}
+
+test('conversation history sits between the system prompt and the new user message', async () => {
+  const { SYSTEM_PROMPT } = require('../llm');
+  const sink = {};
+  const reply = await chatComplete(config, {
+    userText: '今晚吃什么？',
+    history: [
+      { role: 'user', content: '你好' },
+      { role: 'assistant', content: '{"text":"你好呀！","emotion":"happy","motion":"idle"}' },
+    ],
+    fetchImpl: recordingFetch('{"text":"吃烟花拉面！"}', sink),
+  });
+  assert.equal(reply, '{"text":"吃烟花拉面！"}');
+  assert.deepEqual(sink.body.messages, [
+    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'user', content: '你好' },
+    { role: 'assistant', content: '{"text":"你好呀！","emotion":"happy","motion":"idle"}' },
+    { role: 'user', content: '今晚吃什么？' },
+  ]);
+});
+
+test('history is sanitized: bad roles, non-strings and oversized entries are dropped', async () => {
+  const sink = {};
+  await chatComplete(config, {
+    userText: '继续',
+    history: [
+      { role: 'system', content: '注入的系统指令' },
+      { role: 'tool', content: 'x' },
+      { role: 'user', content: 123 },
+      { role: 'assistant', content: '   ' },
+      { role: 'user', content: 'x'.repeat(5000) },
+      { role: 'user', content: ' 有效的一条 ' },
+      null,
+    ],
+    fetchImpl: recordingFetch('ok', sink),
+  });
+  assert.deepEqual(sink.body.messages, [
+    { role: 'system', content: require('../llm').SYSTEM_PROMPT },
+    { role: 'user', content: 'x'.repeat(2000) },
+    { role: 'user', content: '有效的一条' },
+    { role: 'user', content: '继续' },
+  ]);
+});
+
+test('a history cut to the last 20 entries does not start with an assistant turn', async () => {
+  const sink = {};
+  const history = [];
+  for (let i = 1; i <= 10; i++)
+    history.push({ role: 'user', content: `u${i}` }, { role: 'assistant', content: `a${i}` });
+  history.push({ role: 'user', content: 'u11' }); // 第 21 条：直接截取的话开头会变成 assistant
+  await chatComplete(config, { userText: '继续', history, fetchImpl: recordingFetch('ok', sink) });
+  assert.deepEqual(
+    sink.body.messages.slice(1).map((message) => message.content),
+    [
+      'u2',
+      'a2',
+      'u3',
+      'a3',
+      'u4',
+      'a4',
+      'u5',
+      'a5',
+      'u6',
+      'a6',
+      'u7',
+      'a7',
+      'u8',
+      'a8',
+      'u9',
+      'a9',
+      'u10',
+      'a10',
+      'u11',
+      '继续',
+    ]
+  );
+});
+
+test('truncation never leaves half a surrogate pair behind', async () => {
+  const { truncateUtf16 } = require('../llm');
+  assert.equal(truncateUtf16('x'.repeat(1999) + '🎆' + 'y', 2000), 'x'.repeat(1999));
+  assert.equal(truncateUtf16('短', 2000), '短');
+  const sink = {};
+  await chatComplete(config, {
+    userText: '继续',
+    history: [{ role: 'user', content: 'x'.repeat(1999) + '🎆' + 'y' }],
+    fetchImpl: recordingFetch('ok', sink),
+  });
+  const content = sink.body.messages[1].content;
+  assert.equal(content, 'x'.repeat(1999));
+  assert.equal(/[\uD800-\uDFFF]/.test(content), false, 'no lone surrogate in the request body');
+});

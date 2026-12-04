@@ -190,6 +190,12 @@
       }
     }
 
+    /* 提示类气泡（没连上 AI、语音识别出错）：不是宵宫的台词，用斜体区分，不做思考态的闪烁 */
+    .speech-bubble.notice {
+      font-style: italic;
+      color: #9a7b4f;
+    }
+
     /* ============================================================
        情绪-动作联动（P1-C）：emotion 覆盖气泡配色变量
        （--bubble-border/--bubble-bg 同时作用于主体与尾巴三角）
@@ -730,6 +736,102 @@
     }
 
     /* ============================================================
+       Chat Bar（右键菜单「和宵宫聊天」：打字输入 + 语音输入）
+       固定在窗口底部、独立于挂件容器 —— 不随 float 动画上下浮动，
+       也不参与挂件的拖拽/点击判定
+       ============================================================ */
+    .chat-bar {
+      position: fixed;
+      bottom: 4px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10000;
+      display: none;
+      align-items: center;
+      gap: 2px;
+      width: 228px;
+      height: 32px;
+      padding: 3px 5px;
+      background: var(--bubble-bg);
+      border: 2px solid var(--bubble-border);
+      border-radius: 18px;
+      box-shadow:
+        0 1px 4px var(--yoimiya-shadow),
+        inset 0 1px 0 rgba(255, 255, 255, 0.6);
+      font-size: 13px;
+      color: var(--yoimiya-dark);
+    }
+
+    body.chat-open .chat-bar {
+      display: flex;
+      pointer-events: auto; /* body.electron-mode 关闭了指针事件，这里要打开 */
+      /* 输入条贴着窗口底边，进场动画不能像气泡那样从下方弹入（会被窗口边界裁掉） */
+      animation: chatBarIn 0.3s ease-out forwards;
+    }
+
+    @keyframes chatBarIn {
+      0%   { opacity: 0; transform: translateX(-50%) scale(0.85); }
+      70%  { opacity: 1; transform: translateX(-50%) scale(1.03); }
+      100% { opacity: 1; transform: translateX(-50%) scale(1); }
+    }
+
+    /* 输入条占的就是「· 戳我 ·」那一行的位置 */
+    body.chat-open .click-hint {
+      visibility: hidden;
+    }
+
+    .chat-bar button {
+      flex: none;
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--yoimiya-orange);
+      font-family: inherit;
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .chat-bar button:hover {
+      background: rgba(232, 117, 58, 0.16);
+    }
+
+    .chat-bar input {
+      flex: 1;
+      min-width: 0;
+      height: 22px;
+      padding: 0 2px;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: inherit;
+      font-family: inherit;
+      font-size: 13px;
+      line-height: 22px;
+      user-select: text;
+    }
+
+    .chat-bar input::placeholder {
+      color: #b0926a;
+    }
+
+    /* 正在听：麦克风变红并"呼吸" */
+    .chat-bar button.listening,
+    .chat-bar button.listening:hover {
+      color: #fff;
+      background: var(--yoimiya-red);
+      animation: micPulse 1s ease-in-out infinite;
+    }
+
+    @keyframes micPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(212, 64, 64, 0.45); }
+      50%      { box-shadow: 0 0 0 6px rgba(212, 64, 64, 0); }
+    }
+
+    /* ============================================================
        Electron 桌面模式覆盖样式
        当 JS 检测到运行在 Electron 中时，会给 <html> 和 <body> 添加
        .electron-mode 类，触发以下覆盖：
@@ -835,6 +937,26 @@
     <span id="volIcon">🔊</span>
     <input type="range" id="volumeSlider" min="0" max="100" step="1" value="100" />
     <span class="vol-value" id="volumeValue">100</span>
+  </div>
+
+  <!-- Chat Bar（右键菜单「和宵宫聊天」唤起；同样独立于挂件容器，固定在窗口底部） -->
+  <div class="chat-bar" id="chatBar">
+    <button
+      type="button"
+      id="chatMic"
+      title="语音输入：点一下开始说话，停顿约 2 秒自动结束"
+      aria-label="语音输入"
+    >🎤</button>
+    <input
+      type="text"
+      id="chatInput"
+      maxlength="300"
+      autocomplete="off"
+      spellcheck="false"
+      placeholder="和宵宫说点什么，回车发送"
+      aria-label="和宵宫说点什么"
+    />
+    <button type="button" id="chatSend" title="发送（回车）" aria-label="发送">➤</button>
   </div>
 
   <!-- ============================================================

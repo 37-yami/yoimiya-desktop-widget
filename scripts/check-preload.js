@@ -193,6 +193,12 @@ app.whenReady().then(async () => {
     'getSpriteMode',
     'setSpriteMode',
     'onSpriteModeChanged',
+    'onOpenChatPanel',
+    'onCloseChatPanel',
+    'chatPanelClosed',
+    'startVoiceInput',
+    'stopVoiceInput',
+    'onVoiceInputEvent',
   ];
   const missing = required.filter((k) => !info.apiKeys.includes(k));
   check(
@@ -207,7 +213,7 @@ app.whenReady().then(async () => {
 
   // ---- 形态：原形态（默认）/ AI 形态（manifest.emotionSprites）----
   // 原形态文件名以角色包清单为准（manifest.sprite），不在这里写死
-const ORIG = buildCharacterPack().manifest.sprite;
+  const ORIG = buildCharacterPack().manifest.sprite;
   check((initial || '').endsWith(ORIG), '默认原形态：启动时显示原图', initial);
   check(info.modeAtStart === 'original', '初始模式为 original', String(info.modeAtStart));
   check((info.afterWelcome || '').endsWith(ORIG), '原形态下欢迎气泡不换图', info.afterWelcome);
@@ -313,6 +319,72 @@ const ORIG = buildCharacterPack().manifest.sprite;
     'WAV 播放结束或失败后释放音频和队列'
   );
   check(!audioState.transform, '音频结束后清理口型动画');
+
+  // ---- 聊天输入条：真实渲染下的布局 + 回车发送（开麦克风需要人守着，不在这里测） ----
+  check(
+    fs.existsSync(path.join(ROOT, 'scripts', 'speech-to-text.ps1')),
+    '语音识别辅助脚本随应用打包（含 asar）'
+  );
+  // 隐藏窗口里 CSS 动画不会推进（停在第 0 帧），量布局前先关掉动画，量的是最终位置
+  await win.webContents.executeJavaScript(`(() => {
+    const style = document.createElement('style');
+    style.textContent = '*,*::before,*::after{animation:none!important;transition:none!important}';
+    document.head.appendChild(style);
+  })()`);
+  win.webContents.send('open-chat-panel');
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  const chatState = await win.webContents.executeJavaScript(`(async () => {
+    const box = (id) => {
+      const r = document.getElementById(id).getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    };
+    const state = {
+      open: document.body.classList.contains('chat-open'),
+      focused: document.activeElement ? document.activeElement.id : null,
+      shown: getComputedStyle(document.getElementById('chatBar')).display !== 'none',
+      bar: box('chatBar'),
+      frame: box('characterFrame'),
+      hint: getComputedStyle(document.querySelector('.click-hint')).visibility,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    };
+    const input = document.getElementById('chatInput');
+    input.value = '今晚放烟花吗';
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    );
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    state.bubble = document.getElementById('bubbleText').textContent;
+    state.afterSend = input.value;
+    return state;
+  })()`);
+  fs.writeFileSync(
+    path.join(qaDir, 'chat-preview.png'),
+    (await win.webContents.capturePage()).toPNG()
+  );
+  const within = (inner, outer) =>
+    inner.left >= outer.left &&
+    inner.right <= outer.right &&
+    inner.top >= outer.top &&
+    inner.bottom <= outer.bottom;
+  check(chatState.open && chatState.shown, '聊天输入条可展开（右键菜单「和宵宫聊天」）');
+  check(chatState.focused === 'chatInput', '输入条展开后输入框获得焦点（可直接打字）');
+  check(
+    within(chatState.bar, { left: 0, top: 0, right: chatState.width, bottom: chatState.height }),
+    '输入条完整落在窗口内',
+    JSON.stringify(chatState.bar)
+  );
+  check(
+    chatState.frame.bottom <= chatState.bar.top,
+    '输入条不遮挡角色',
+    `角色底 ${chatState.frame.bottom} / 输入条顶 ${chatState.bar.top}`
+  );
+  check(chatState.hint === 'hidden', '输入条展开时隐藏「戳我」提示');
+  check(
+    chatState.bubble === '语音清理测试。' && chatState.afterSend === '',
+    '回车发送后气泡显示回复、输入框清空'
+  );
+  win.webContents.send('close-chat-panel');
   if (process.platform === 'win32') {
     const { createFullscreenMonitor } = require(path.join(ROOT, 'fullscreen'));
     let monitor;
