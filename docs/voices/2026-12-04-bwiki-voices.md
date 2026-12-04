@@ -1,5 +1,7 @@
 # 宵宫官方语音：来源与批量下载（2026-12-04）
 
+[返回语音使用指南](README.md) · [返回项目首页](../../README.md)
+
 语音来自 BWIKI 原神 WIKI 的「宵宫语音」页：<https://wiki.biligame.com/ys/宵宫语音>。
 额外音频不复制进 Git 仓库。仓库保留获取脚本 [`scripts/fetch_bwiki_voices.py`](../../scripts/fetch_bwiki_voices.py)、本文和直链清单；下载结果默认保存在已被 Git 忽略的 `.source-assets/`。
 
@@ -35,19 +37,8 @@ python scripts/fetch_bwiki_voices.py --from-links
 
 ## 加入挂件的精选语音
 
-在仓库根目录运行 `npm.cmd run voices:prepare`（或 `python scripts/prepare_widget_voices.py`），
-按 [`widget-voice-selection.json`](./widget-voice-selection.json) 准备 18 条完整短录音。
-优先复用已经下载的文件，缺少的单独下载；不需要安装 ffmpeg，也不调用 GPT-SoVITS。
-脚本核对来源 MD5，保留真实 MP3 / Ogg 编码，再生成 `characters/yoimiya/voices/extra/manifest.json`。
-只有全部成功才更新扩展清单，下载失败后可用相同命令重试。原始录音变化导致校验失败时，需要核对文字和时长后更新精选清单。
-
-重启挂件后，原五条加上扩展共 23 条，文字、音频、情绪和动作同步；早午晚问候按本机时段参与抽取，
-长台词的气泡显示到录音结束之后。关闭「AI 对话」后点击角色即可试听。
-本次选用完整短句，避免机械裁剪截断对白，未选择受击、倒下及原五条的重复内容。
-
-扩展录音与生成清单均不入库；源代码启动会读取，本机重新打包会带入，GitHub 的干净检出默认只有五条。
-如素材在其他位置，可用 `python scripts/prepare_widget_voices.py --cache 素材目录`；目录内应保留直链清单的相对路径。
-准备脚本支持 `--out` 自定义输出，但挂件只自动读取默认 `characters/yoimiya/voices/extra/`。
+日常使用、精选 18 条语音的启用、全部 23 条台词及手动替换方法，统一见 [台词与语音使用指南](README.md)。
+本文保留原始素材的来源与下载说明；只想启用精选语音时，无需先下载全部 74 条。
 
 ## 注意
 

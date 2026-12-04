@@ -3,15 +3,19 @@
 ### 当前版本：v1.2.1
 
 - 右键角色或托盘 → **偏好设置**，可填写 AI 接口、模型和 Key，调整主动搭话与跨午夜免打扰时段。
+- 本地语音支持 **5 条基础台词 + 18 条精选扩展，共 23 条**；问候按时段出现，长录音会延长气泡显示。[查看台词与语音使用指南](docs/voices/README.md)。
+- 右键 → **和宵宫聊天** 可打开打字输入条，保留最近 30 分钟内最多 10 轮对话；麦克风入口目前为功能预告。
 - AI 回复逐句显示、逐句合成并顺序播放。未配置 GPT-SoVITS 时，可用系统中文声音朗读对应文字；系统声音不是角色克隆音色，无可用声音时保持文字回复。
 - AI 形态更新为统一的圆润 Q 版透明形象；待机时以逐帧 WebP 循环眨眼和轻挥手，互动时切换五种情绪。右键 → **形象切换 → AI 形态** 查看。
-- 修复重启置顶、全屏误判、隐藏后迟到回复发声、慢回复气泡消失和流式转义解析问题。
 - GPT-SoVITS 仍需自行部署服务并提供参考音频；Live2D 仍为独立实验页面。
+
+下文介绍当前 `main` 分支的功能，已发布安装包的内容请以对应版本的 [更新日志](CHANGELOG.md) 为准。
 
 设置窗口新保存的 Key 使用 Windows `safeStorage` 加密，不会回显；空着 Key 保存会保留当前 Key。
 设置页保存的连接参数优先于 `.env.local`。源码版把该文件放项目根目录，绿色包放 exe 所在目录，单文件 portable 放外层启动 exe 所在目录。
 
-> 原神角色「宵宫」的 Q 版像素风桌面宠物，基于 Electron 构建。  
+> 原神角色「宵宫」的 Q 版桌面宠物，基于 Electron 构建。
+>
 > 透明悬浮 · 语音互动 · 全屏避让 · 拖拽移动 · 绿色免安装
 
 <p align="center">
@@ -30,7 +34,7 @@
 | 功能                    | 说明                                                                                        |
 | ----------------------- | ------------------------------------------------------------------------------------------- |
 | 🪟 **透明悬浮**         | 无边框、背景完全透明，只显示角色本体                                                        |
-| 🎤 **语音互动**         | 点击角色播放随机台词，5 句宵宫原声                                                          |
+| 🎤 **语音互动**         | 5 条基础原声 + 18 条可选精选语音，共 23 条；早午晚问候按时段出现                            |
 | 💬 **漫画气泡**         | 自适应文字长度，弹跳动画显隐，情绪变色                                                      |
 | 🎭 **情绪立绘集**       | 待机 + 5 种情绪姿势随对话切换：交叉淡入、呼吸起伏、各情绪待机节奏、头顶小粒子               |
 | 🔁 **形象切换**         | 右键菜单在「原形态（透明背景 GIF）」与「AI 形态（情绪立绘）」间切换，默认原形态，选择会记住 |
@@ -41,7 +45,7 @@
 | ⚡ **点击穿透**         | 透明区域不阻挡桌面图标和其他窗口                                                            |
 | 💾 **设置持久化**       | 位置 / 音量 / 开关状态重启后全部恢复                                                        |
 | 😴 **待机台词**         | 长时间未交互 / 整点 / 深夜触发角色自言自语                                                  |
-| 🤖 **AI 对话（可选）**  | 可选接入 DeepSeek，流式回复 + 情绪/动作联动，失败自动回落本地台词                           |
+| 🤖 **AI 对话（可选）**  | 接入兼容接口，流式回复并联动情绪和动作；点击失败回落本地台词，打字失败保留输入并说明原因    |
 | ⌨️ **聊天输入**         | 右键菜单「和宵宫聊天」打开底部输入条，打字发送，连续多轮对话会记住最近聊过的内容            |
 | 🎤 **语音输入（预告）** | 尚未开放：输入条上保留了麦克风入口，点击会提示「敬请期待」；目前请使用打字输入              |
 | 📦 **绿色免安装**       | 解压即用，自带启动器与文件夹内快捷方式生成脚本                                              |
@@ -66,11 +70,11 @@ yoimiya-desktop-widget/
 ├── tts.js                     ← GPT-SoVITS api_v2 客户端（不可用时可回退系统朗读）
 ├── chat-history.js            ← 输入条的多轮对话历史（主进程内存，30 分钟过期）
 ├── yoimiya-transparent.gif     ← 原形态：透明背景 GIF（默认形象）
-├── characters/yoimiya/        ← ★ 角色包（换角色 = 换目录，渲染层零改动）
+├── characters/yoimiya/        ← 角色包（入口由 config.js 的 CHARACTER_DIR 指定）
 │   ├── manifest.json          ← { name, sprite, emotionSprites, lines[], voices[], bubbleStyle }
 │   ├── emotions/*.webp        ← AI 形态：情绪立绘集（idle/happy/excited/shy/sad/sleepy）
 │   ├── source/*.png           ← AI 形态的立绘原图与动画中间帧（不进安装包）
-│   └── voices/voice1-5.mp3    ← 官方语音（小写 .mp3，asar 兼容）
+│   └── voices/               ← 5 条基础 MP3；准备后 extra/ 下另有 18 条精选录音
 ├── tray-icon.png / -32.png    ← 托盘图标（16×16 + 32×32 高 DPI）
 ├── scripts/                   ← 构建 / 启动器 / 自检脚本
 │   ├── fetch_bwiki_voices.py   ← 按链接清单下载语音 / 从 WIKI 更新链接（Python 标准库）
@@ -87,7 +91,7 @@ yoimiya-desktop-widget/
 ├── tests/                     ← node --test 单元测试
 ├── docs/art/                  ← 立绘素材的提示词与制作记录
 ├── docs/poc/                  ← AI 对话 / 语音克隆的实验记录与 Live2D 实验页面
-├── docs/voices/               ← 官方语音的来源与直链清单（音频不入库）
+├── docs/voices/               ← 台词清单、语音使用指南与来源链接
 ├── .env.local                 ← AI 对话接口配置（可选，自行创建）
 ├── build/icon.ico             ← 应用图标
 └── package.json
@@ -108,27 +112,22 @@ yoimiya-desktop-widget/
 
 ### 安装与启动
 
-```bash
+```powershell
 # 1. 克隆仓库
 git clone https://github.com/37-yami/yoimiya-desktop-widget.git
 cd yoimiya-desktop-widget
 
 # 2. 安装依赖（仅首次）
-npm install
+npm.cmd install
 
 # 3. 启动挂件
-npm start
+npm.cmd run start:win
 ```
 
-> ⚠️ 如果从 VSCode 内置终端启动失败（报 `Cannot read properties of undefined`）：  
-> VSCode 终端默认设置了 `ELECTRON_RUN_AS_NODE=1`，导致 Electron 退化为纯 Node.js。  
-> 解决方法：使用 Windows 命令提示符或 PowerShell，或在 VSCode 中执行 `npm run start:win`。
+> 如果启动报 `Cannot read properties of undefined`，请检查终端是否继承了 `ELECTRON_RUN_AS_NODE=1`；该变量会使 Electron 以 Node.js 模式运行。可执行 `npm.cmd run start:win` 清除后启动。
+> PowerShell 若提示无法执行 `npm.ps1`，将命令中的 `npm` 换成 `npm.cmd` 即可。
 
 ### 安装出错了怎么办
-
-**如果按上面的步骤安装或启动时出了问题，可以尝试把报错信息发给 AI 来解决**（GitHub Copilot、ChatGPT、通义千问、豆包等都可以）。提问时把**完整的报错文本**贴上去，并说明"在 Windows 上安装一个 Electron 桌面挂件的依赖时出错"，通常能直接得到可执行的解决命令。
-
-下面是一个已经有用户遇到过的例子：
 
 **现象**：`npm install` 最后出现
 
@@ -139,21 +138,19 @@ npm warn cleanup   [Error: EPERM: operation not permitted, rmdir '...\node_modul
 npm error code 1
 ```
 
-**原因**：有程序正占用着 `node_modules` 里的文件，npm 清理不掉旧目录。常见的占用者是 VSCode、正在运行的挂件，或杀毒软件的实时扫描。
+**排查**：先退出正在运行的挂件，并关闭占用项目的编辑器或终端，再重试安装。`EPERM` 可能来自文件占用或权限限制。
 
 **解决**：先关闭 VSCode 和正在运行的挂件（托盘图标右键 → 关闭挂件），然后在项目根目录执行：
 
 ```powershell
 # PowerShell
 Remove-Item -Recurse -Force node_modules
-npm cache clean --force
-npm install
+npm.cmd install
 ```
 
 ```bat
 :: 命令提示符（cmd）
 rmdir /s /q node_modules
-npm cache clean --force
 npm install
 ```
 
@@ -191,7 +188,7 @@ npm install
 
 | 操作                        | 效果                                                                                              |
 | --------------------------- | ------------------------------------------------------------------------------------------------- |
-| **左键点击角色**            | 随机播放语音 + 弹出对话气泡（4 秒后自动消失）                                                     |
+| **左键点击角色**            | 默认随机播放本地台词；开启 AI 对话后生成回复。气泡默认 4 秒，精选长录音与打字回复停留更久         |
 | **按住角色拖动**            | 移动挂件到任意位置（自动限制在屏幕内，拖不丢）                                                    |
 | **右键**                    | 弹出设置菜单（音效 / 全屏 / 置顶 / 音量 / 形象切换 / AI 对话 / 和宵宫聊天 / 回到默认位置 / 退出） |
 | **右键 → 和宵宫聊天**       | 打开底部输入条：打字后回车发送；Esc 收起（🎤 语音输入开发中）                                     |
@@ -202,15 +199,11 @@ npm install
 
 ## 🎵 当前台词
 
-台词与语音由角色包 `characters/yoimiya/manifest.json` 驱动（`lines[i]` 与 `voices[i]` 一一对应）：
+现有 **5 条基础台词 + 18 条精选扩展，共 23 条**，包括原有的「烟花易逝，人情长存」
+「一起去玩吧」，以及新增的讲故事、金鱼、阳光、早午晚问候、点心、烟花、宝箱和出发台词。
 
-| 索引 | 台词                                             | 音频         |
-| ---- | ------------------------------------------------ | ------------ |
-| 0    | 烟花易逝，人情长存！✨                           | `voice1.mp3` |
-| 1    | 风好大，声音都被吹回来啦～🎆                     | `voice2.mp3` |
-| 2    | 哈哈，看我搓个雪球，咻——💥                       | `voice3.mp3` |
-| 3    | 『英雄形态』的宵宫姐姐登场！邪恶必散，正义必胜！ | `voice4.mp3` |
-| 4    | 一起去玩吧！😆                                   | `voice5.mp3` |
+刚克隆仓库时自带五条；准备精选扩展后增加到 23 条。已有扩展的本地构建会带上这些录音。
+完整台词、扩展启用和替换方法见 [台词与语音使用指南](docs/voices/README.md)。
 
 ---
 
@@ -220,7 +213,7 @@ npm install
 （流式逐句显示 + 情绪联动气泡/动作）。点击角色失败时会自动回落本地台词与语音，
 挂件本体永不依赖外部服务。想自己打字和她聊，见下方「打字和宵宫聊天」。
 
-### 配置 `.env.local`（项目根目录）
+### 配置 AI 连接
 
 推荐先用右键 →「偏好设置」填写接口地址、模型和 Key，保存后再勾选「AI 对话」。
 也可以把仓库的 `.env.example` 复制为 `.env.local`，在本地填写；设置页保存的值优先于该文件。
@@ -231,9 +224,8 @@ DEEPSEEK_MODEL=deepseek-flash
 DEEPSEEK_BASE_URL=https://api.deepseek.com
 ```
 
-- 官方接口可用模型：`deepseek-flash` / `deepseek-v4-pro`；
-- 使用第三方中转站时改 `DEEPSEEK_BASE_URL` 与对应模型名即可
-  （例如 `https://tokenshare.net/v1` + `deepseek-v4.1-flash`）；
+- 上例使用项目的默认连接配置；模型名称需与所用服务支持的名称一致。
+- 使用其他兼容服务时，填写该服务的接口地址、模型和 Key。
 - 验证命令：`node scripts/test-deepseek.mjs`
 - 本地部署 GPT-SoVITS 并接入挂件的步骤见 [docs/gpt-sovits-setup.md](docs/gpt-sovits-setup.md)；
   更早的试验记录与 Live2D 说明见 `docs/poc/` 目录。
@@ -254,85 +246,21 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 
 ## 🔧 自定义
 
-### 修改台词
+### 修改台词与替换语音
 
-编辑角色包 `characters/yoimiya/manifest.json` 的 `lines` 数组
-（`voices` 数组与之一一对应，增减条目记得同步放音频文件）：
-
-```json
-{
-  "lines": ["你的台词 1", "你的台词 2"],
-  "voices": ["voice1.mp3", "voice2.mp3"],
-  "lineEmotions": ["happy", "excited"],
-  "lineMotions": [null, "jump"]
-}
-```
-
-`lineEmotions` / `lineMotions` 可选，与 `lines` 等长：前者决定说这句台词时角色的情绪姿势和气泡颜色
-（`happy` / `shy` / `sad` / `excited` / `sleepy`），后者是附带的小动作（`wave` / `jump` / `laugh`，`null` 表示不指定）。
+精选语音的启用、全部 23 条台词、手动替换和更多素材下载，统一见 [台词与语音使用指南](docs/voices/README.md)。
 
 ### 情绪是怎么切换的
 
 切到 **AI 形态** 后，角色会按情绪换姿势，气泡颜色、动作和头顶小粒子同步变化。情绪有三个来源：
 
-| 触发                                       | 情绪从哪来                                                                                        |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| **点击角色**                               | 这条台词自带的情绪（上表的 `lineEmotions`）。会优先挑一条与当前情绪不同的台词，所以每次点击都会变 |
-| **自言自语**（长时间没操作 / 整点 / 深夜） | 内置规则表：待机时是害羞、开心、难过，整点是开心或兴奋，深夜是困倦                                |
-| **开启「AI 对话」后的点击 / 主动搭话**     | 大模型根据回复内容给出                                                                            |
+| 触发                                       | 情绪从哪来                                                         |
+| ------------------------------------------ | ------------------------------------------------------------------ |
+| **点击角色（本地台词）**                   | 使用台词标注的情绪；在当前时段可用的台词中优先挑选不同情绪         |
+| **自言自语**（长时间没操作 / 整点 / 深夜） | 内置规则表：待机时是害羞、开心、难过，整点是开心或兴奋，深夜是困倦 |
+| **开启「AI 对话」后的点击 / 主动搭话**     | 大模型根据回复内容给出                                             |
 
 原形态始终显示原图，不随情绪换姿势（气泡颜色、动作、小粒子照常变化）。气泡消失 2.5 秒后角色回到待机姿势。
-
-### 替换语音
-
-将 MP3 / Ogg 文件放入 `characters/yoimiya/voices/`，在角色清单的 `voices` 数组填写对应文件名。
-扩展名使用小写 `.mp3` / `.ogg`，文件名与清单大小写一致（打包后 asar 虚拟文件系统区分大小写）。
-
-想要更多官方语音（早晚问候、战斗、受击等共 74 句）？来源页面与批量下载方法见 [docs/voices/2026-12-04-bwiki-voices.md](docs/voices/2026-12-04-bwiki-voices.md)。
-
-安装 Python 3.10 或更高版本后，在项目根目录执行：
-
-```powershell
-python scripts/fetch_bwiki_voices.py --from-list docs/voices/2026-12-04-yoimiya-zh-links.txt
-# 已安装 Node.js 时也可用：npm.cmd run voices:download
-```
-
-默认保存到 `.source-assets/bwiki-voices/宵宫/`。已存在且能识别的文件会跳过；失败返回非零退出码，修复网络后原命令重跑即可。脚本只用 Python 标准库，无需 pip 安装依赖。
-
-这 74 条是**可选的本地语音素材库**，原始下载不上传仓库，也不进入安装包。
-仓库保存下载与准备脚本、[来源说明](docs/voices/2026-12-04-bwiki-voices.md)、[74 条直链清单](docs/voices/2026-12-04-yoimiya-zh-links.txt)和[挂件精选台词](docs/voices/widget-voice-selection.json)。
-其中 5 条虽以 `.mp3` 作为下载链接后缀，内容实际是 Ogg；脚本会按真实格式保存为 `.ogg`，不要直接改后缀冒充 MP3。
-
-要把精选语音加入挂件，执行：
-
-```powershell
-npm.cmd run voices:prepare
-# 也可直接运行：python scripts/prepare_widget_voices.py
-```
-
-脚本优先复用本地素材，缺少时仅下载精选的 18 条，不必先下载全部 74 条。完整保留适合日常弹出的短录音，
-包括讲故事、金鱼、阳光、早午晚问候、烟花、宝箱和出发；跳过受击、倒下和与默认语音重复的条目。
-文件保存在 `characters/yoimiya/voices/extra/`，重启挂件后自动追加为 **23 条**，原有五条保留。
-早安只在 05:00–11:00、午饭只在 11:00–14:00、晚间问候只在 18:00–24:00 参与随机抽取（本机时间，结束时间不含）；
-气泡按录音时长延长显示。文字与原录音对应，MP3 / Ogg 保持原格式，无需 ffmpeg 或 GPT-SoVITS。
-
-这些是本地台词池：关闭「AI 对话」后点击角色即可体验；开启 AI 时，点击优先生成新回复，合成音色仍取决于语音服务配置。
-扩展目录受 Git 忽略，但会随**本机后续构建**的程序打包。GitHub 干净检出和 CI 构建默认仍只有五条；
-想恢复五条时，将 `voices/extra/manifest.json` 改名后重启即可。准备脚本不会修改基础角色清单，扩展缺失或损坏也不会阻止启动。
-
-GPT-SoVITS 的现有可选接线和[部署指南](docs/gpt-sovits-setup.md)保留，角色音色微调留待后续进行，不是运行挂件的前提。
-
-### 哪些文件进入仓库
-
-| 收录   | 内容                                                                                     |
-| ------ | ---------------------------------------------------------------------------------------- |
-| 保留   | 程序代码、测试、构建与获取资源的脚本、README 与文档、`.env.example`                      |
-| 保留   | 挂件运行所需的透明 GIF、六张情绪 WebP、图标、默认 5 条 MP3，以及已有 AI 立绘源图         |
-| 仅本地 | 额外下载的 74 条语音、下载记录与参考音频（均在 `.source-assets/`）                       |
-| 仅本地 | 精选扩展录音及生成清单（`characters/yoimiya/voices/extra/`）；本机构建时可带入程序       |
-| 仅本地 | API Key（`.env.local`）、GPT-SoVITS 整合包与模型权重、`node_modules/`、`dist/`、快捷方式 |
-
-AI 立绘源图保留在 Git 中供修改，但 `characters/**/source/**` 不进入安装包。
 
 ### 替换角色形象
 
@@ -354,7 +282,7 @@ AI 立绘源图保留在 Git 中供修改，但 `characters/**/source/**` 不进
   的宽高，窗口高度在 `config.js` 的 `WIDGET_HEIGHT`（当前 160px 立绘 / 350px 窗口）；
 - 改完务必跑 `npm run test:preload`，它会真实启动渲染层，确认立绘加载成功、
   情绪立绘集六张齐全且能切换；
-- 完整换角色：新建 `characters/<name>/` 目录（manifest + 素材 + voices），渲染层零改动。
+- 完整换角色：新建 `characters/<name>/` 目录（manifest + 素材 + voices），并修改 `config.js` 的 `CHARACTER_DIR` 指向新目录；清单里的图片路径相对项目根目录填写。
 
 > 如需同步更换应用图标：用 GIF 任一帧（建议选完整姿势帧）制作多尺寸 ico（16/32/48/64/128/256）覆盖 `build/icon.ico`，重新打包后 exe / 快捷方式即为新图标。
 
@@ -407,15 +335,6 @@ AI 立绘源图保留在 Git 中供修改，但 `characters/**/source/**` 不进
 
 ## ❓ FAQ
 
-### 克隆后如何运行？
-
-```bash
-git clone <仓库地址>
-cd yoimiya-desktop-widget
-npm install
-npm start
-```
-
 ### 想用老版本？
 
 仓库仅保留 `main` 分支，历史版本可通过标签获取，例如旧版 `V1.1`：
@@ -428,14 +347,16 @@ git clone --branch V1.1 https://github.com/37-yami/yoimiya-desktop-widget.git
 
 有程序占用了 `node_modules` 里的文件（常见是 VSCode 或正在运行的挂件）。关掉它们，
 删除 `node_modules` 后重装即可，具体命令见[「安装出错了怎么办」](#安装出错了怎么办)。
-其他报错可以把完整报错贴给 AI，一般都能直接解决。
+其他问题请在 Issue 中附上 Windows / Node.js 版本、执行的命令和完整报错，注意去掉 Key 等私人配置。
 
 ### 音频没有声音？
 
 1. 右键菜单 → 勾选「🔊 开启音效」
-2. 确认 `characters/yoimiya/voices/` 中文件名扩展名为小写 `.mp3`
+2. 本地录音支持 MP3 / Ogg，确认文件名与清单一致；新增精选语音的获取和排查见[语音指南](docs/voices/README.md)
 3. 右键菜单 → 「🎵 音量调节」确认音量不为 0
 4. 开发模式下打开开发者工具 → Console 面板查看是否有音频加载警告
+
+AI 生成回复的朗读另需配置 GPT-SoVITS 或开启系统声音，不使用这些预录台词替代生成内容。
 
 ### 输入条上的 🎤 麦克风能用来语音输入吗？
 
