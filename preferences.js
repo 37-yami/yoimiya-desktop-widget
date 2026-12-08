@@ -9,6 +9,8 @@ const DEFAULT_PREFERENCES = Object.freeze({
   ttsBaseUrl: 'http://127.0.0.1:9880',
   ttsRefAudioPath: '',
   ttsPromptText: '',
+  ttsUseLocalProfile: true,
+  ttsTimeoutSeconds: 120,
 });
 
 function validBaseUrl(value) {

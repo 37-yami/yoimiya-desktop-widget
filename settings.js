@@ -1,6 +1,36 @@
 const form = document.getElementById('preferences');
 const status = document.getElementById('status');
 const fields = [...form.querySelectorAll('input')];
+const voicePreset = document.getElementById('voicePreset');
+let previewAudio = null;
+let previewUrl = null;
+
+const formValues = () =>
+  Object.fromEntries(
+    fields.map((field) => [
+      field.id,
+      field.type === 'checkbox'
+        ? field.checked
+        : field.type === 'number'
+          ? Number(field.value)
+          : field.value,
+    ])
+  );
+
+function showVoiceState(data) {
+  voicePreset.replaceChildren();
+  for (const item of data.voicePresets || []) {
+    const option = document.createElement('option');
+    option.value = item.id;
+    option.textContent = item.name;
+    voicePreset.appendChild(option);
+  }
+  voicePreset.value = data.voiceActivePreset || '';
+  document.getElementById('activateVoice').disabled = !voicePreset.options.length;
+  document.getElementById('voiceProfileStatus').textContent = data.voiceProfileName
+    ? `已准备：${data.voiceProfileName}。勾选本地配置时使用配套参考音频。`
+    : '尚未准备本地微调配置，详见 GPT-SoVITS 部署指南。仍可手动填写服务和参考音频。';
+}
 
 function showState(data) {
   for (const field of fields) {
@@ -12,6 +42,7 @@ function showState(data) {
     else field.value = data[field.id] ?? '';
   }
   showConnectionStatus(data);
+  showVoiceState(data);
 }
 
 function showConnectionStatus(data) {
@@ -32,16 +63,7 @@ window.settingsAPI
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const values = Object.fromEntries(
-    fields.map((field) => [
-      field.id,
-      field.type === 'checkbox'
-        ? field.checked
-        : field.type === 'number'
-          ? Number(field.value)
-          : field.value,
-    ])
-  );
+  const values = formValues();
   try {
     const result = await window.settingsAPI.save(values);
     if (!result.ok) throw new Error(result.error);
@@ -58,5 +80,64 @@ document.getElementById('retry').addEventListener('click', async () => {
     status.textContent = '连接状态已重置，可以再次点击角色';
   } catch (_) {
     status.textContent = '重置失败，请稍后重试';
+  }
+});
+
+document.getElementById('activateVoice').addEventListener('click', async () => {
+  const button = document.getElementById('activateVoice');
+  button.disabled = true;
+  status.textContent = '正在加载并预热所选模型，请稍候…';
+  try {
+    const result = await window.settingsAPI.activateVoice(voicePreset.value);
+    if (!result.ok) throw new Error(result.error);
+    showVoiceState(result.preferences);
+    for (const id of [
+      'ttsUseLocalProfile',
+      'ttsBaseUrl',
+      'ttsRefAudioPath',
+      'ttsPromptText',
+      'ttsTimeoutSeconds',
+    ]) {
+      const field = document.getElementById(id);
+      if (field.type === 'checkbox') field.checked = result.preferences[id];
+      else field.value = result.preferences[id];
+    }
+    status.textContent = '组合已加载，可以试听或回挂件聊天';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = !voicePreset.options.length;
+  }
+});
+
+function stopPreview() {
+  if (previewAudio) previewAudio.pause();
+  previewAudio = null;
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = null;
+}
+
+window.addEventListener('beforeunload', stopPreview);
+document.getElementById('previewVoice').addEventListener('click', async () => {
+  const button = document.getElementById('previewVoice');
+  button.disabled = true;
+  stopPreview();
+  status.textContent = '正在合成试听，首次调用需要预热…';
+  try {
+    const result = await window.settingsAPI.previewVoice(formValues());
+    if (!result.ok) throw new Error(result.error);
+    previewUrl = URL.createObjectURL(
+      new Blob([new Uint8Array(result.audio)], { type: 'audio/wav' })
+    );
+    previewAudio = new Audio(previewUrl);
+    previewAudio.addEventListener('ended', stopPreview, { once: true });
+    previewAudio.addEventListener('error', stopPreview, { once: true });
+    await previewAudio.play();
+    status.textContent = '正在播放 GPT-SoVITS 合成的角色声音';
+  } catch (error) {
+    stopPreview();
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
   }
 });

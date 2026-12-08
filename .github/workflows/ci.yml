@@ -37,6 +37,9 @@ jobs:
       - name: Voice downloader tests (offline)
         run: npm run test:voices
 
+      - name: Fine-tuned voice deployment tests (offline)
+        run: npm run test:tts-setup
+
       - name: Preload regression check（沙箱 preload 必须可用）
         run: npm run test:preload
 

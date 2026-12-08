@@ -50,7 +50,7 @@ const {
   TextFieldStreamer,
   truncateUtf16,
 } = require('./llm');
-const { checkTtsHealth, ttsLocal } = require('./tts');
+const { checkTtsHealth, ttsLocal, switchTtsWeights } = require('./tts');
 const { createSpeechPipeline } = require('./speech-pipeline');
 const {
   DEFAULT_PREFERENCES,
@@ -60,6 +60,19 @@ const {
 } = require('./preferences');
 const { coversDisplay, createFullscreenMonitor } = require('./fullscreen');
 const { createChatHistory } = require('./chat-history');
+const { loadVoiceProfile, applyVoiceProfile, saveActivePreset } = require('./tts-profile');
+let voiceModelLoading = false;
+
+function externalDirectory() {
+  return (
+    process.env.PORTABLE_EXECUTABLE_DIR ||
+    (app.isPackaged ? path.dirname(process.execPath) : __dirname)
+  );
+}
+
+function localVoiceProfile() {
+  return loadVoiceProfile(externalDirectory());
+}
 
 // 设置持久化（electron-store，写入 userData/widget-settings.json）
 initStore();
@@ -102,8 +115,11 @@ let tray = null;
 let settingsWindow = null;
 
 function getPreferences() {
-  return sanitizePreferences(
-    Object.fromEntries(Object.keys(DEFAULT_PREFERENCES).map((key) => [key, getSetting(key)]))
+  return applyVoiceProfile(
+    sanitizePreferences(
+      Object.fromEntries(Object.keys(DEFAULT_PREFERENCES).map((key) => [key, getSetting(key)]))
+    ),
+    localVoiceProfile()
   );
 }
 
@@ -133,6 +149,9 @@ function publicPreferences() {
     llmModel: llmConfig.model,
     apiKeyConfigured: llmConfig.enabled,
     aiSuspended: llmSuspended,
+    voiceProfileName: localVoiceProfile()?.name || '',
+    voicePresets: localVoiceProfile()?.variants.map(({ id, name }) => ({ id, name })) || [],
+    voiceActivePreset: localVoiceProfile()?.activePreset || '',
   };
 }
 
@@ -939,6 +958,68 @@ ipcMain.handle('get-preferences', (event) => {
   if (event.sender !== settingsWindow?.webContents) throw new Error('无权访问设置');
   return publicPreferences();
 });
+ipcMain.handle('activate-voice-preset', async (event, id) => {
+  if (event.sender !== settingsWindow?.webContents) throw new Error('无权修改声音');
+  if (voiceModelLoading) return { ok: false, error: '模型正在加载，请稍候' };
+  const profile = localVoiceProfile();
+  const selected = profile?.variants.find((v) => v.id === id);
+  if (!selected) return { ok: false, error: '请先准备本地微调模型，再选择组合' };
+  voiceModelLoading = true;
+  cancelAiReply();
+  mainWindow?.webContents.send('preferences-changed', getPreferences());
+  const previous = profile.variants.find((v) => v.id === profile.activePreset);
+  try {
+    if (!(await checkTtsHealth({ baseUrl: profile.ttsBaseUrl })))
+      throw new Error('请先启动本地语音服务');
+    await switchTtsWeights({ baseUrl: profile.ttsBaseUrl, ...selected });
+    await ttsLocal('你好，今天也一起开心地度过吧。', {
+      baseUrl: profile.ttsBaseUrl,
+      refAudioPath: profile.ttsRefAudioPath,
+      promptText: profile.ttsPromptText,
+      timeoutMs: 120000,
+    });
+    saveActivePreset(externalDirectory(), id);
+    setSetting('ttsUseLocalProfile', true);
+    mainWindow?.webContents.send('preferences-changed', getPreferences());
+    return { ok: true, preferences: publicPreferences() };
+  } catch (error) {
+    if (previous) {
+      try {
+        await switchTtsWeights({ baseUrl: profile.ttsBaseUrl, ...previous });
+      } catch (_) {
+        /* The unchanged profile reloads the previous pair on service restart. */
+      }
+    }
+    return { ok: false, error: error.message };
+  } finally {
+    voiceModelLoading = false;
+  }
+});
+ipcMain.handle('preview-tts', async (event, values) => {
+  if (event.sender !== settingsWindow?.webContents) throw new Error('无权试听声音');
+  if (voiceModelLoading) return { ok: false, error: '模型正在加载，请稍候' };
+  voiceModelLoading = true;
+  cancelAiReply();
+  mainWindow?.webContents.send('preferences-changed', getPreferences());
+  try {
+    const voice = applyVoiceProfile(sanitizePreferences(values), localVoiceProfile());
+    if (!voice.ttsRefAudioPath || !voice.ttsPromptText)
+      throw new Error('请先准备微调配置或填写参考音频与文字');
+    if (!(await checkTtsHealth({ baseUrl: voice.ttsBaseUrl })))
+      throw new Error('请先启动本地语音服务');
+    const audio = await ttsLocal('你好，我是宵宫。准备好一起看看今天有什么有趣的事了吗？', {
+      baseUrl: voice.ttsBaseUrl,
+      refAudioPath: voice.ttsRefAudioPath,
+      promptText: voice.ttsPromptText,
+      timeoutMs: voice.ttsTimeoutSeconds * 1000,
+    });
+    return { ok: true, audio };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  } finally {
+    voiceModelLoading = false;
+  }
+});
 ipcMain.handle('retry-ai', (event) => {
   if (event.sender !== settingsWindow?.webContents) throw new Error('无权访问设置');
   llmFailCount = 0;
@@ -981,6 +1062,7 @@ ipcMain.handle('save-preferences', (event, values) => {
   }
 });
 ipcMain.handle('llm-chat', async (event, userText, requestId, options = {}) => {
+  if (voiceModelLoading) return { ok: false, error: '语音模型正在加载，请稍后重试' };
   // chat：输入条发起的正式对话——带上最近几轮历史，且失败时不回落本地台词
   const chat = Boolean(options?.chat);
   const text = truncateUtf16(String(userText || ''), 300);
@@ -1010,6 +1092,7 @@ ipcMain.handle('llm-chat', async (event, userText, requestId, options = {}) => {
         baseUrl: preferences.ttsBaseUrl,
         refAudioPath: preferences.ttsRefAudioPath,
         promptText: preferences.ttsPromptText,
+        timeoutMs: preferences.ttsTimeoutSeconds * 1000,
         signal: request.controller.signal,
       }),
     send: (event) => mainWindow.webContents.send('tts-audio', event),

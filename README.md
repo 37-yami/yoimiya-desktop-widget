@@ -5,9 +5,9 @@
 - 右键角色或托盘 → **偏好设置**，可填写 AI 接口、模型和 Key，调整主动搭话与跨午夜免打扰时段。
 - 本地语音支持 **5 条基础台词 + 18 条精选扩展，共 23 条**；问候按时段出现，长录音会延长气泡显示。[查看台词与语音使用指南](docs/voices/README.md)。
 - 右键 → **和宵宫聊天** 可打开打字输入条，保留最近 30 分钟内最多 10 轮对话；麦克风入口目前为功能预告。
-- AI 回复逐句显示、逐句合成并顺序播放。未配置 GPT-SoVITS 时，可用系统中文声音朗读对应文字；系统声音不是角色克隆音色，无可用声音时保持文字回复。
+- AI 回复逐句显示、逐句合成并顺序播放。支持宵宫微调模型的 **12 种组合选择与独立试听**；未配置 GPT-SoVITS 时，可用系统中文声音朗读对应文字。
 - AI 形态更新为统一的圆润 Q 版透明形象；待机时以逐帧 WebP 循环眨眼和轻挥手，互动时切换五种情绪。右键 → **形象切换 → AI 形态** 查看。
-- GPT-SoVITS 仍需自行部署服务并提供参考音频；Live2D 仍为独立实验页面。
+- 微调模型的下载准备、启动和接入步骤见 [GPT-SoVITS 语音指南](docs/gpt-sovits-setup.md)；Live2D 仍为独立实验页面。
 
 下文介绍当前 `main` 分支的功能，已发布安装包的内容请以对应版本的 [更新日志](CHANGELOG.md) 为准。
 
@@ -325,6 +325,9 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 | `npm run voices:download` | 按公开清单获取 74 条可选语音，默认保存到本地忽略目录  |
 | `npm run voices:refresh`  | 重新提取 WIKI 链接，不下载音频                        |
 | `npm run voices:prepare`  | 准备精选 18 条录音，追加到本地挂件（无模型依赖）      |
+| `npm run tts:prepare`     | 从最终模型包准备 12 种 GPT / SoVITS 组合              |
+| `npm run tts:start`       | 启动已配置的本地语音服务                              |
+| `npm run tts:test`        | 预热并合成试听 WAV                                    |
 | `npm run lint`            | ESLint 检查                                           |
 | `npm run format`          | Prettier 格式化                                       |
 | `npm run build:green`     | 构建绿色免安装包 zip（推荐分发用）                    |

@@ -42,3 +42,6 @@ GPT-SoVITS/
 
 # 可重建的挂件扩展语音（原始 5 条仍随仓库提供）
 characters/yoimiya/voices/extra/
+
+# 本机微调语音部署配置（绝对路径由准备脚本生成）
+yoimiya-voice.local.json

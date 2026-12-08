@@ -1,0 +1,67 @@
+"""Offline deployment tests; synthetic weights are never deserialized."""
+import importlib.util
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import wave
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('finetuned', ROOT / 'scripts/prepare_finetuned_tts.py')
+setup = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(setup)
+
+
+class FinetunedTests(unittest.TestCase):
+    def test_final_archive_generates_all_twelve_combinations_and_a_valid_reference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = root / 'runtime'
+            (runtime / 'runtime').mkdir(parents=True)
+            python = runtime / 'runtime/python.exe'
+            python.write_bytes(b'python')
+            data = io.BytesIO()
+            with wave.open(data, 'wb') as audio:
+                audio.setnchannels(1); audio.setsampwidth(2); audio.setframerate(16000)
+                audio.writeframes(bytes(16000 * 2 * 4))
+            archive = root / 'models.zip'
+            with zipfile.ZipFile(archive, 'w') as z:
+                prefix = 'release/final/'
+                for relative in setup.SOVITS.values():
+                    z.writestr(prefix + relative, b'fake weights')
+                for gpt in ('long', 'sched'):
+                    z.writestr(prefix + f'GPT_weights_v2ProPlus/yoimiya_{gpt}-e120.ckpt', b'fake GPT')
+                z.writestr(prefix + 'GPT_SoVITS/pretrained_models/s1v3.ckpt', b'original')
+                z.writestr(prefix + 'GPT_SoVITS/pretrained_models/gsv-v5-pretrained/vocoder.pth', b'vocoder')
+                z.writestr(prefix + 'ref_audio/R2_warm.wav', data.getvalue())
+                z.writestr('../../outside.txt', b'never extract')
+            with patch.object(setup, 'check_runtime', return_value=runtime), patch('builtins.print'):
+                profile = setup.prepare(archive, runtime, root=root)
+            self.assertEqual(len(profile['variants']), 12)
+            self.assertEqual(len({v['id'] for v in profile['variants']}), 12)
+            self.assertEqual(profile['activePreset'], 'v2ProPlus:long')
+            for variant in profile['variants']:
+                cfg = json.loads(Path(variant['configPath']).read_text(encoding='utf8'))['custom']
+                self.assertEqual(cfg['t2s_weights_path'], variant['gptWeights'])
+                self.assertEqual(cfg['vits_weights_path'], variant['sovitsWeights'])
+                self.assertTrue(Path(variant['gptWeights']).is_file())
+            self.assertFalse((root.parent / 'outside.txt').exists())
+            self.assertTrue(Path(profile['ttsRefAudioPath']).is_file())
+            self.assertEqual(len(profile['sha256']), 8)
+
+    def test_old_runtime_is_rejected_without_importing_models(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = Path(directory)
+            (runtime / 'api_v2.py').write_text('old')
+            infer = runtime / 'GPT_SoVITS/TTS_infer_pack/TTS.py'
+            infer.parent.mkdir(parents=True)
+            infer.write_text('supported = ["v1", "v2"]')
+            with self.assertRaisesRegex(ValueError, 'upgrade'):
+                setup.check_runtime(runtime, 'v2ProPlus')
+
+
+if __name__ == '__main__':
+    unittest.main()

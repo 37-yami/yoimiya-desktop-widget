@@ -47,7 +47,25 @@ app.whenReady().then(async () => {
     llmBaseUrl: 'https://example.com/v1',
     llmModel: 'example-model',
     apiKeyConfigured: false,
+    voiceProfileName: '宵宫 · 测试模型',
+    voiceActivePreset: 'v2ProPlus:long',
+    voicePresets: ['v2ProPlus', 'v4', 'v4-r128', 'v5turbo'].flatMap((model) =>
+      ['original', 'long', 'sched'].map((gpt) => ({
+        id: model + ':' + gpt,
+        name: model + ' + ' + gpt,
+      }))
+    ),
   };
+  let selectedVoice = null;
+  let previewRequested = false;
+  ipcMain.handle('activate-voice-preset', (_event, id) => {
+    selectedVoice = id;
+    return { ok: true, preferences: { ...testPreferences, voiceActivePreset: id } };
+  });
+  ipcMain.handle('preview-tts', () => {
+    previewRequested = true;
+    return { ok: true, audio: wav };
+  });
   ipcMain.handle('get-preferences', () => testPreferences);
   let settingsSaved = false;
   ipcMain.handle('save-preferences', (_event, values) => {
@@ -294,22 +312,51 @@ app.whenReady().then(async () => {
   });
   await preferencesWindow.loadFile(path.join(ROOT, 'settings.html'));
   const settingsInfo = await preferencesWindow.webContents.executeJavaScript(`(async () => {
-    await new Promise(resolve => setTimeout(resolve, 200));
+    const waitFor = async (predicate) => {
+      const until = Date.now() + 6000;
+      while (!predicate()) {
+        if (Date.now() > until) throw new Error('设置页操作未在预期时间完成：' + document.getElementById('status').textContent);
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+    };
+    await waitFor(() => document.getElementById('llmModel').value === 'example-model');
     const model = document.getElementById('llmModel').value;
+    const presetCount = document.getElementById('voicePreset').options.length;
+    document.getElementById('apiKey').value = 'unsaved-draft';
+    document.getElementById('voicePreset').value = 'v5turbo:sched';
+    document.getElementById('activateVoice').click();
+    await waitFor(() => !document.getElementById('activateVoice').disabled);
+    const draftKept = document.getElementById('apiKey').value === 'unsaved-draft';
+    document.getElementById('apiKey').value = '';
+    document.getElementById('previewVoice').click();
+    await waitFor(() => !document.getElementById('previewVoice').disabled);
     document.getElementById('proactiveIdleMinutes').value = 12;
     document.getElementById('preferences').requestSubmit();
-    await new Promise(resolve => setTimeout(resolve, 200));
-    return { model, status: document.getElementById('status').textContent,
+    await waitFor(() => document.getElementById('status').textContent.includes('已保存'));
+    return { model, presetCount, draftKept, status: document.getElementById('status').textContent,
       hasKey: document.getElementById('apiKey').value.length > 0, width: document.documentElement.scrollWidth };
   })()`);
   check(settingsInfo.model === 'example-model', '设置页加载和独立 preload 正常');
   check(settingsSaved && settingsInfo.status.includes('已保存'), '设置页表单可保存');
   check(!settingsInfo.hasKey, '设置页不回显 API Key');
   check(settingsInfo.width <= 660, '设置页没有水平溢出');
+  check(
+    settingsInfo.presetCount === 12 && selectedVoice === 'v5turbo:sched',
+    '设置页可选择并加载全部 12 组组合'
+  );
+  check(settingsInfo.draftKept, '切换声音组合保留未保存的 AI Key 草稿');
+  check(previewRequested, '设置页试听按钮可调用独立语音接口');
   const qaDir = path.join(PROJECT_ROOT, '.source-assets');
   fs.mkdirSync(qaDir, { recursive: true });
   fs.writeFileSync(
     path.join(qaDir, 'settings-preview.png'),
+    (await preferencesWindow.webContents.capturePage()).toPNG()
+  );
+  await preferencesWindow.webContents.executeJavaScript(
+    "document.getElementById('voicePreset').closest('fieldset').scrollIntoView({block:'start'})"
+  );
+  fs.writeFileSync(
+    path.join(qaDir, 'voice-settings-preview.png'),
     (await preferencesWindow.webContents.capturePage()).toPNG()
   );
   await win.webContents.executeJavaScript(

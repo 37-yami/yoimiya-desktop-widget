@@ -57,4 +57,4 @@ python scripts/fetch_bwiki_voices.py --from-links
 - `.source-assets/bwiki-voices/宵宫/download-report.json`：按公开快照下载时的本地结果与失败原因。
 - `characters/yoimiya/voices/extra/`：精选 18 条录音与运行时扩展清单，由准备脚本生成。
 
-这些是可选素材，不会自动改写 `characters/yoimiya/manifest.json`。GPT-SoVITS 微调留待后续进行，本次不包含模型微调或权重发布。
+这些素材不会自动改写 `characters/yoimiya/manifest.json`。微调语音模型的 12 种组合与接入方式另见 [GPT-SoVITS 部署指南](../gpt-sovits-setup.md)。

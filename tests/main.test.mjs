@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 
-function mainHarness(overrides = {}, llm = {}) {
+function mainHarness(overrides = {}, llm = {}, modules = {}) {
   const settings = { ...require('../store').defaults(), ...overrides };
   const windows = [];
   const sent = [];
@@ -105,6 +105,7 @@ function mainHarness(overrides = {}, llm = {}) {
     AbortController,
     Buffer,
     require(name) {
+      if (modules[name]) return modules[name];
       if (name === 'electron') return electron;
       if (name === './store')
         return {
@@ -221,6 +222,114 @@ function enableAiChat(h) {
 }
 
 const rawReply = (n) => `{"text":"回复${n}","emotion":"happy","motion":"idle"}`;
+
+test('typed weather question synthesizes DeepSeek answer sentences, rather than the question or prerecorded lines', async () => {
+  const answer = '你在哪座城市呀？告诉我城市，我再帮你看看。';
+  const synthesized = [];
+  const wav = Buffer.from('fake decoded WAV from the isolated TTS stub');
+  const profile = {
+    name: 'test voice',
+    variants: [],
+    activePreset: '',
+    ttsBaseUrl: 'http://127.0.0.1:9880',
+    ttsRefAudioPath: 'E:/ref/R2.wav',
+    ttsPromptText: '参考文字',
+    ttsTimeoutSeconds: 120,
+  };
+  const actualProfile = require('../tts-profile');
+  const h = mainHarness(
+    {},
+    {
+      chatComplete: async (_config, opts) => {
+        assert.equal(opts.userText, '今天天气如何');
+        const raw = JSON.stringify({ text: answer, emotion: 'happy', motion: 'wave' });
+        opts.onDelta(raw);
+        return raw;
+      },
+    },
+    {
+      './tts-profile': { ...actualProfile, loadVoiceProfile: () => profile },
+      './tts': {
+        checkTtsHealth: async () => true,
+        ttsLocal: async (text, opts) => {
+          assert.equal(opts.refAudioPath, profile.ttsRefAudioPath);
+          assert.equal(opts.promptText, profile.ttsPromptText);
+          assert.equal(opts.timeoutMs, 120000);
+          synthesized.push(text);
+          return wav;
+        },
+      },
+    }
+  );
+  const event = enableAiChat(h);
+  const result = await h.handlers.get('llm-chat')(event, '今天天气如何', 'weather-1', {
+    chat: true,
+  });
+  for (let i = 0; i < 5; i++) await new Promise(setImmediate);
+  assert.equal(result.ok, true);
+  assert.equal(synthesized.join(''), answer);
+  const audioEvents = h.sent.filter(([channel]) => channel === 'tts-audio').map(([, data]) => data);
+  assert.equal(audioEvents.map((e) => e.text).join(''), answer);
+  assert.ok(audioEvents.every((e) => e.audio === wav && e.requestId === 'weather-1'));
+});
+
+test('all twelve local combinations can be selected and inaccessible callers cannot load models', async () => {
+  const actualProfile = require('../tts-profile');
+  const variants = ['v2ProPlus', 'v4', 'v4-r128', 'v5turbo'].flatMap((model) =>
+    ['original', 'long', 'sched'].map((gpt) => ({
+      id: `${model}:${gpt}`,
+      name: `${model} ${gpt}`,
+      gptWeights: gpt,
+      sovitsWeights: model,
+    }))
+  );
+  const profile = {
+    name: 'test',
+    variants,
+    activePreset: variants[0].id,
+    ttsBaseUrl: 'http://127.0.0.1:9880',
+    ttsRefAudioPath: 'E:/R2.wav',
+    ttsPromptText: '参考文字',
+    ttsTimeoutSeconds: 120,
+  };
+  const loaded = [];
+  const h = mainHarness(
+    {},
+    {},
+    {
+      './tts-profile': {
+        ...actualProfile,
+        loadVoiceProfile: () => profile,
+        saveActivePreset: (_root, id) => {
+          profile.activePreset = id;
+        },
+      },
+      './tts': {
+        checkTtsHealth: async () => true,
+        ttsLocal: async () => Buffer.from('WAV'),
+        switchTtsWeights: async (opts) => {
+          loaded.push([opts.gptWeights, opts.sovitsWeights]);
+        },
+      },
+    }
+  );
+  h.menu()
+    .find((item) => item.label?.includes('偏好设置'))
+    .click();
+  const event = { sender: h.windows[1].webContents };
+  await assert.rejects(
+    h.handlers.get('activate-voice-preset')({ sender: {} }, variants[0].id),
+    /无权/
+  );
+  await assert.rejects(h.handlers.get('preview-tts')({ sender: {} }, {}), /无权/);
+  for (const variant of variants) {
+    const result = await h.handlers.get('activate-voice-preset')(event, variant.id);
+    assert.equal(result.ok, true);
+    assert.equal(profile.activePreset, variant.id);
+    assert.equal(result.preferences.voicePresets.length, 12);
+  }
+  assert.equal(loaded.length, 12);
+});
 
 test('chat turns carry the recent conversation and are remembered; pokes stay out of it', async () => {
   const requests = [];
