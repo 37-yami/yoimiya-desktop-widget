@@ -170,14 +170,18 @@ function openSettings() {
     settingsWindow.focus();
     return;
   }
+  const workArea = screen.getPrimaryDisplay().workArea;
+  const settingsWidth = Math.max(360, Math.min(960, workArea.width - 24));
+  const settingsHeight = Math.max(420, Math.min(760, workArea.height - 24));
   settingsWindow = new BrowserWindow({
-    width: 660,
-    height: 780,
-    minWidth: 540,
-    minHeight: 500,
+    width: settingsWidth,
+    height: settingsHeight,
+    minWidth: Math.min(720, settingsWidth),
+    minHeight: Math.min(540, settingsHeight),
     title: '宵宫 · 偏好设置',
     autoHideMenuBar: true,
-    backgroundColor: '#fff9f0',
+    backgroundColor: '#fffaf3',
+    icon: path.join(__dirname, 'tray-icon-32.png'),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,

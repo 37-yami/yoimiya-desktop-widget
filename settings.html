@@ -1,55 +1,345 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob:">
-  <title>宵宫 · 偏好设置</title>
-  <style>
-    *{box-sizing:border-box}body{margin:0;background:#fff9f0;color:#493a33;font:14px/1.6 'Microsoft YaHei',sans-serif}
-    main{max-width:620px;margin:auto;padding:26px 30px}h1{font-size:25px;margin:0 0 4px}p{color:#877369;margin:0 0 20px}
-    fieldset{border:1px solid #edddcc;border-radius:14px;padding:18px;margin:20px 0;background:#fffdf9}legend{font-size:16px;font-weight:bold;color:#b55d34;padding:0 8px}
-    label{display:block;margin:10px 0}.row{display:flex;gap:20px}.row>label{flex:1}input:not([type=checkbox]){width:100%;padding:9px;border:1px solid #dec8b5;border-radius:7px;background:white;color:inherit}
-    input[type=checkbox]{accent-color:#d97642;margin-right:7px}small{display:block;color:#8e7c71;line-height:1.6}
-    button{border:0;border-radius:9px;padding:11px 20px;cursor:pointer;background:#e17d46;color:#fff;font:inherit;font-weight:bold}button.secondary{background:#f1e4d6;color:#765445}
-    button:disabled{opacity:.6;cursor:wait}.voice-status{margin:12px 0;padding:12px;border:1px solid #ead9c7;border-radius:9px;background:#fff7ec;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}.voice-status[data-stage=error]{color:#a72f2f;background:#fff0ee;border-color:#e7b6ae}.voice-status[data-stage=ready]{color:#276340;background:#eff8ef;border-color:#b9d8bb}.voice-status[aria-busy=true]::before{content:'◌ ';display:inline-block;animation:voice-spin 1.2s linear infinite}@keyframes voice-spin{to{transform:rotate(360deg)}}
-    footer{position:sticky;bottom:0;background:#fff9f0;padding:15px 0;display:flex;align-items:center;gap:12px}#status{flex:1;font-size:12px;color:#846455}input:focus{outline:2px solid #efad76}
-  </style>
-</head>
-<body><main>
-  <h1>一起把日常过得热闹一点 ✨</h1><p>调整宵宫的搭话、声音和 AI 连接。</p>
-  <form id="preferences">
-    <fieldset><legend>陪伴节奏</legend>
-      <label><input type="checkbox" id="proactiveEnabled">主动搭话与待机自言自语</label>
-      <div class="row"><label>电脑空闲多久后搭话（分钟）<input id="proactiveIdleMinutes" type="number" min="1" max="180"></label><label>两次主动搭话的间隔（分钟）<input id="proactiveCooldownMinutes" type="number" min="1" max="180"></label></div>
-      <label><input type="checkbox" id="quietHoursEnabled">在指定时段暂停主动搭话</label>
-      <div class="row"><label>开始时间（小时）<input id="quietStartHour" type="number" min="0" max="23"></label><label>结束时间（小时）<input id="quietEndHour" type="number" min="0" max="23"></label></div>
-      <small>支持跨午夜；开始与结束相同表示全天免打扰。主动点击互动仍然可用。</small>
-    </fieldset>
-    <fieldset><legend>AI 对话</legend>
-      <label>接口地址<input id="llmBaseUrl" type="url" required placeholder="https://api.deepseek.com"></label>
-      <label>模型名称<input id="llmModel" required maxlength="120"></label>
-      <label>API Key<input id="apiKey" type="password" autocomplete="new-password" placeholder="留空保留当前配置"></label>
-      <small id="connectionStatus"></small>
-      <small>新填入的 Key 使用 Windows 加密后保存。保存后即可在角色右键菜单开启 AI 对话。</small>
-      <button class="secondary" type="button" id="retry">重置连接状态</button>
-    </fieldset>
-    <fieldset><legend>回复声音</legend>
-      <label><input type="checkbox" id="ttsUseLocalProfile">使用本地宵宫微调配置</label>
-      <small id="voiceProfileStatus"></small>
-      <label>模型组合<select id="voicePreset" style="width:100%;padding:9px"></select></label>
-      <button class="secondary" type="button" id="activateVoice">启动并加载所选组合</button>
-      <button class="secondary" type="button" id="previewVoice">试听角色声音</button>
-      <div id="voiceStatus" class="voice-status" role="status" aria-live="polite" aria-busy="false">正在读取语音服务状态…</div>
-      <small>服务未启动时会自动启动；首次启动可能需要 1–3 分钟，进度显示在上方。加载会暂停当前回复；试听不调用 DeepSeek。</small>
-      <label><input type="checkbox" id="systemVoiceEnabled">语音服务不可用时，使用系统中文声音朗读回复</label>
-      <small>系统声音朗读与回复一致的文字；它不是角色克隆音色。角色原声台词仍保留。</small>
-      <label>GPT-SoVITS 服务地址<input id="ttsBaseUrl" type="url" required></label>
-      <label>参考音频路径<input id="ttsRefAudioPath" placeholder="服务端可读取的 WAV 文件绝对路径"></label>
-      <label>参考音频对应文字<input id="ttsPromptText" placeholder="准确填写参考音频中说出的内容"></label>
-      <label>单句合成超时（秒）<input id="ttsTimeoutSeconds" type="number" min="1" max="180"></label>
-      <small>仅在已配置参考音频和对应文字时启用合成。服务需自行部署；配置完成后会逐句合成和播放。</small>
-    </fieldset>
-    <footer><span id="status" role="status" aria-live="polite">正在读取设置…</span><button type="submit">保存设置</button></footer>
-  </form>
-</main><script src="settings.js"></script></body></html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob:"
+    />
+    <title>宵宫 · 偏好设置</title>
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body>
+    <div class="settings-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">✺</span>
+          <div><strong>宵宫</strong><span>桌面挂件 · 偏好设置</span></div>
+        </div>
+        <p class="nav-label">按你的习惯来</p>
+        <nav class="settings-nav" role="tablist" aria-label="设置分类" aria-orientation="vertical">
+          <button
+            type="button"
+            class="nav-item"
+            id="tab-companion"
+            role="tab"
+            aria-controls="panel-companion"
+            aria-selected="true"
+            data-settings-tab="companion"
+          >
+            <span class="nav-symbol" aria-hidden="true">☀</span
+            ><span>陪伴节奏<small>搭话与免打扰</small></span
+            ><span class="nav-arrow" aria-hidden="true">›</span>
+          </button>
+          <button
+            type="button"
+            class="nav-item"
+            id="tab-ai"
+            role="tab"
+            aria-controls="panel-ai"
+            aria-selected="false"
+            tabindex="-1"
+            data-settings-tab="ai"
+          >
+            <span class="nav-symbol" aria-hidden="true">✧</span
+            ><span>AI 对话<small>连接与模型</small></span
+            ><span class="nav-arrow" aria-hidden="true">›</span>
+          </button>
+          <button
+            type="button"
+            class="nav-item"
+            id="tab-voice"
+            role="tab"
+            aria-controls="panel-voice"
+            aria-selected="false"
+            tabindex="-1"
+            data-settings-tab="voice"
+          >
+            <span class="nav-symbol" aria-hidden="true">♫</span
+            ><span>回复声音<small>角色音色与试听</small></span
+            ><span class="nav-arrow" aria-hidden="true">›</span>
+          </button>
+        </nav>
+        <div class="sidebar-art">
+          <span class="art-spark spark-one" aria-hidden="true">✧</span
+          ><img src="characters/yoimiya/emotions/happy.webp" alt="" aria-hidden="true" /><span
+            class="art-spark spark-two"
+            aria-hidden="true"
+            >✦</span
+          >
+          <p>一点烟火气，一点好心情。</p>
+        </div>
+        <div class="sidebar-note">◈ 设置保存在这台设备上</div>
+      </aside>
+      <main>
+        <header class="page-header">
+          <div>
+            <p class="eyebrow">YOIMIYA · PREFERENCES</p>
+            <h1>把日常调到刚刚好 <span aria-hidden="true">✦</span></h1>
+            <p>陪伴、对话与声音，都可以按你的喜好来。</p>
+          </div>
+          <span class="header-seal" aria-hidden="true">花<br />火</span>
+        </header>
+        <form id="preferences" novalidate>
+          <div class="panel-scroll">
+            <section
+              id="panel-companion"
+              class="settings-panel"
+              role="tabpanel"
+              aria-labelledby="tab-companion"
+              data-settings-panel="companion"
+              tabindex="0"
+            >
+              <div class="section-heading">
+                <div>
+                  <h2>陪伴节奏</h2>
+                  <p>热闹的时候一起聊，专注的时候安静陪着。</p>
+                </div>
+                <span class="section-number" aria-hidden="true">01</span>
+              </div>
+              <fieldset class="settings-card">
+                <legend>日常搭话</legend>
+                <label class="switch-row" for="proactiveEnabled"
+                  ><span
+                    ><strong>主动搭话</strong><small>电脑空闲时，宵宫会偶尔说上一句。</small></span
+                  ><span class="switch"
+                    ><input type="checkbox" id="proactiveEnabled" /><span
+                      class="switch-track"
+                      aria-hidden="true"
+                    ></span></span
+                ></label>
+                <div class="field-grid">
+                  <label for="proactiveIdleMinutes"
+                    >空闲多久后搭话
+                    <div class="input-unit">
+                      <input id="proactiveIdleMinutes" type="number" min="1" max="180" /><span
+                        >分钟</span
+                      >
+                    </div></label
+                  ><label for="proactiveCooldownMinutes"
+                    >两次搭话的间隔
+                    <div class="input-unit">
+                      <input id="proactiveCooldownMinutes" type="number" min="1" max="180" /><span
+                        >分钟</span
+                      >
+                    </div></label
+                  >
+                </div>
+              </fieldset>
+              <fieldset class="settings-card">
+                <legend>安静时段</legend>
+                <label class="switch-row" for="quietHoursEnabled"
+                  ><span><strong>定时免打扰</strong><small>在指定时间暂停主动搭话。</small></span
+                  ><span class="switch"
+                    ><input type="checkbox" id="quietHoursEnabled" /><span
+                      class="switch-track"
+                      aria-hidden="true"
+                    ></span></span
+                ></label>
+                <div class="field-grid">
+                  <label for="quietStartHour"
+                    >开始时间
+                    <div class="input-unit">
+                      <input id="quietStartHour" type="number" min="0" max="23" /><span>时</span>
+                    </div></label
+                  ><label for="quietEndHour"
+                    >结束时间
+                    <div class="input-unit">
+                      <input id="quietEndHour" type="number" min="0" max="23" /><span>时</span>
+                    </div></label
+                  >
+                </div>
+                <p class="field-hint">
+                  支持跨午夜；开始与结束相同表示全天免打扰。主动点击互动仍然可用。
+                </p>
+              </fieldset>
+            </section>
+            <section
+              id="panel-ai"
+              class="settings-panel"
+              role="tabpanel"
+              aria-labelledby="tab-ai"
+              data-settings-panel="ai"
+              tabindex="0"
+              hidden
+            >
+              <div class="section-heading">
+                <div>
+                  <h2>AI 对话</h2>
+                  <p>接好连接，就可以打开输入条和宵宫聊聊天。</p>
+                </div>
+                <span class="section-number" aria-hidden="true">02</span>
+              </div>
+              <fieldset class="settings-card">
+                <legend>连接设置</legend>
+                <div id="connectionStatus" class="connection-status" role="status"></div>
+                <label for="llmBaseUrl"
+                  >接口地址<input
+                    id="llmBaseUrl"
+                    type="url"
+                    required
+                    placeholder="https://api.deepseek.com"
+                    spellcheck="false"
+                /></label>
+                <label for="llmModel"
+                  >模型名称<input
+                    id="llmModel"
+                    required
+                    maxlength="120"
+                    placeholder="填写所用服务支持的模型名称"
+                    spellcheck="false"
+                /></label>
+                <label for="apiKey"
+                  >API Key <span class="field-tag">留空保留当前配置</span>
+                  <div class="secret-field">
+                    <input
+                      id="apiKey"
+                      type="password"
+                      autocomplete="new-password"
+                      placeholder="输入新的 Key"
+                      spellcheck="false"
+                    /><button
+                      type="button"
+                      id="toggleApiKey"
+                      class="reveal-key"
+                      aria-label="显示新输入的 API Key"
+                      aria-pressed="false"
+                    >
+                      显示
+                    </button>
+                  </div></label
+                >
+                <p class="field-hint">
+                  新填入的 Key 使用 Windows 加密后保存，已保存的 Key 不会回显。
+                </p>
+                <div class="card-actions">
+                  <button class="button button-secondary" type="button" id="retry">
+                    重置连接状态 <span aria-hidden="true">↻</span></button
+                  ><span class="action-hint">连接失败后可以重新尝试</span>
+                </div>
+              </fieldset>
+              <div class="note-card">
+                <span aria-hidden="true">✧</span>
+                <p>保存后，在角色右键菜单开启「AI 对话」和「和宵宫聊天」。打字回车即可发送。</p>
+              </div>
+            </section>
+            <section
+              id="panel-voice"
+              class="settings-panel"
+              role="tabpanel"
+              aria-labelledby="tab-voice"
+              data-settings-panel="voice"
+              tabindex="0"
+              hidden
+            >
+              <div class="section-heading">
+                <div>
+                  <h2>回复声音</h2>
+                  <p>让文字有声音，也留一点熟悉的烟火气。</p>
+                </div>
+                <span class="section-number" aria-hidden="true">03</span>
+              </div>
+              <fieldset class="settings-card">
+                <legend>角色音色</legend>
+                <label class="switch-row" for="ttsUseLocalProfile"
+                  ><span
+                    ><strong>宵宫微调音色</strong
+                    ><small>使用本地模型包与配套参考音频。</small></span
+                  ><span class="switch"
+                    ><input type="checkbox" id="ttsUseLocalProfile" /><span
+                      class="switch-track"
+                      aria-hidden="true"
+                    ></span></span
+                ></label>
+                <p id="voiceProfileStatus" class="profile-summary"></p>
+                <label for="voicePreset">模型组合<select id="voicePreset"></select></label>
+                <div class="voice-actions">
+                  <button class="button button-primary" type="button" id="activateVoice">
+                    <span aria-hidden="true">✦</span> 启动并加载所选组合</button
+                  ><button class="button button-secondary" type="button" id="previewVoice">
+                    <span aria-hidden="true">▷</span> 试听角色声音
+                  </button>
+                </div>
+                <div
+                  id="voiceStatus"
+                  class="voice-status"
+                  role="status"
+                  aria-live="polite"
+                  aria-busy="false"
+                >
+                  正在读取语音服务状态…
+                </div>
+                <p class="field-hint">
+                  服务会按需自动启动，首次加载可能需要 1–3 分钟。试听只调用语音服务。
+                </p>
+              </fieldset>
+              <fieldset class="settings-card fallback-card">
+                <legend>备用朗读</legend>
+                <label class="switch-row" for="systemVoiceEnabled"
+                  ><span
+                    ><strong>服务不可用时使用系统声音</strong
+                    ><small>朗读相同的回复文字，使用设备的系统音色。</small></span
+                  ><span class="switch"
+                    ><input type="checkbox" id="systemVoiceEnabled" /><span
+                      class="switch-track"
+                      aria-hidden="true"
+                    ></span></span
+                ></label>
+              </fieldset>
+              <details class="settings-card advanced-voice" id="advancedVoice">
+                <summary>
+                  <span>手动服务与参考音频<small>自定义服务地址、参考文字与超时</small></span
+                  ><span class="details-chevron" aria-hidden="true">⌄</span>
+                </summary>
+                <div class="advanced-fields">
+                  <label for="ttsBaseUrl"
+                    >GPT-SoVITS 服务地址<input
+                      id="ttsBaseUrl"
+                      type="url"
+                      required
+                      spellcheck="false"
+                  /></label>
+                  <label for="ttsRefAudioPath"
+                    >参考音频路径<input
+                      id="ttsRefAudioPath"
+                      placeholder="服务端可读取的 WAV 文件绝对路径"
+                      spellcheck="false"
+                  /></label>
+                  <label for="ttsPromptText"
+                    >参考音频对应文字<textarea
+                      id="ttsPromptText"
+                      rows="3"
+                      placeholder="准确填写参考音频中说出的内容"
+                    ></textarea>
+                  </label>
+                  <label for="ttsTimeoutSeconds"
+                    >单句合成超时
+                    <div class="input-unit timeout-field">
+                      <input id="ttsTimeoutSeconds" type="number" min="1" max="180" /><span
+                        >秒</span
+                      >
+                    </div></label
+                  >
+                  <p class="field-hint">
+                    手动合成需要同时填写参考音频路径与对应文字；路径由语音服务所在设备读取。
+                  </p>
+                </div>
+              </details>
+            </section>
+          </div>
+          <footer class="save-bar">
+            <div>
+              <span id="saveState" class="save-state" data-dirty="false">正在读取</span
+              ><span id="status" role="status" aria-live="polite">正在读取设置…</span>
+            </div>
+            <button type="submit" id="saveSettings" class="button button-primary save-button">
+              保存设置 <span aria-hidden="true">↗</span>
+            </button>
+          </footer>
+        </form>
+      </main>
+    </div>
+    <script src="settings.js"></script>
+  </body>
+</html>

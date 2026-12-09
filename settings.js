@@ -1,14 +1,79 @@
 const form = document.getElementById('preferences');
 const status = document.getElementById('status');
-const fields = [...form.querySelectorAll('input')];
+const fields = [...form.querySelectorAll('input, textarea')];
 const voicePreset = document.getElementById('voicePreset');
 let previewAudio = null;
 let previewUrl = null;
 let voiceBusy = false;
+const tabs = [...document.querySelectorAll('[data-settings-tab]')];
+const panels = [...document.querySelectorAll('[data-settings-panel]')];
+
+function showPanel(name, focus = false) {
+  for (const tab of tabs) {
+    const selected = tab.dataset.settingsTab === name;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    if (selected && focus) tab.focus();
+  }
+  for (const panel of panels) panel.hidden = panel.dataset.settingsPanel !== name;
+  document.querySelector('.panel-scroll').scrollTop = 0;
+}
+
+for (const tab of tabs) {
+  tab.addEventListener('click', () => showPanel(tab.dataset.settingsTab));
+  tab.addEventListener('keydown', (event) => {
+    const index = tabs.indexOf(tab);
+    const offsets = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+    let next = null;
+    if (event.key in offsets) next = (index + offsets[event.key] + tabs.length) % tabs.length;
+    if (event.key === 'Home') next = 0;
+    if (event.key === 'End') next = tabs.length - 1;
+    if (next !== null) {
+      event.preventDefault();
+      showPanel(tabs[next].dataset.settingsTab, true);
+    }
+  });
+}
+
+function setDirty(dirty) {
+  const badge = document.getElementById('saveState');
+  badge.dataset.dirty = String(dirty);
+  badge.textContent = dirty ? '未保存更改' : '已保存';
+}
+
+function syncControls() {
+  for (const id of ['proactiveIdleMinutes', 'proactiveCooldownMinutes']) {
+    document.getElementById(id).disabled = !document.getElementById('proactiveEnabled').checked;
+  }
+  for (const id of ['quietStartHour', 'quietEndHour']) {
+    document.getElementById(id).disabled = !document.getElementById('quietHoursEnabled').checked;
+  }
+  if (!document.getElementById('ttsUseLocalProfile').checked)
+    document.getElementById('advancedVoice').open = true;
+}
+
+for (const field of fields) {
+  field.addEventListener('input', () => setDirty(true));
+  field.addEventListener('change', () => {
+    setDirty(true);
+    syncControls();
+  });
+}
+
+document.getElementById('toggleApiKey').addEventListener('click', () => {
+  const key = document.getElementById('apiKey');
+  const reveal = key.type === 'password';
+  key.type = reveal ? 'text' : 'password';
+  const button = document.getElementById('toggleApiKey');
+  button.textContent = reveal ? '隐藏' : '显示';
+  button.setAttribute('aria-pressed', String(reveal));
+  button.setAttribute('aria-label', `${reveal ? '隐藏' : '显示'}新输入的 API Key`);
+});
 
 function showVoiceProgress(state) {
   const panel = document.getElementById('voiceStatus');
   const busy = ['checking', 'starting', 'connected', 'loading', 'warming'].includes(state?.stage);
+  const began = busy && panel.getAttribute('aria-busy') !== 'true';
   panel.dataset.stage = state?.stage || 'idle';
   panel.textContent = state?.message || '点击“启动并加载所选组合”自动启动语音服务。';
   panel.setAttribute('aria-busy', String(busy));
@@ -16,6 +81,9 @@ function showVoiceProgress(state) {
     voiceBusy || busy || !voicePreset.options.length;
   document.getElementById('previewVoice').disabled = voiceBusy || busy;
   voicePreset.disabled = voiceBusy || busy;
+  if ((began || state?.stage === 'error') && !document.getElementById('panel-voice').hidden) {
+    panel.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 window.settingsAPI.onVoiceProgress?.(showVoiceProgress);
@@ -59,9 +127,18 @@ function showState(data) {
   showConnectionStatus(data);
   showVoiceState(data);
   showVoiceProgress(data.voiceServiceState);
+  syncControls();
+  setDirty(false);
+  document.getElementById('apiKey').type = 'password';
+  document.getElementById('toggleApiKey').textContent = '显示';
+  document.getElementById('toggleApiKey').setAttribute('aria-pressed', 'false');
+  document.getElementById('toggleApiKey').setAttribute('aria-label', '显示新输入的 API Key');
 }
 
 function showConnectionStatus(data) {
+  document.getElementById('connectionStatus').dataset.connected = String(
+    Boolean(data.apiKeyConfigured && !data.aiSuspended)
+  );
   document.getElementById('connectionStatus').textContent = data.apiKeyConfigured
     ? `已配置 Key · ${data.aiSuspended ? '连续请求失败，已暂停，可重置后重试' : '可在右键菜单启用 AI'}`
     : '尚未配置 Key，当前使用本地台词';
@@ -71,7 +148,7 @@ window.settingsAPI
   .get()
   .then((data) => {
     showState(data);
-    status.textContent = '设置会立即生效';
+    status.textContent = '更改后点击保存；模型加载会即时生效。';
   })
   .catch(() => {
     status.textContent = '读取失败，请关闭后重试';
@@ -79,6 +156,16 @@ window.settingsAPI
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
+  const invalid = fields.find((field) => !field.checkValidity());
+  if (invalid) {
+    showPanel(invalid.closest('[data-settings-panel]').dataset.settingsPanel);
+    const details = invalid.closest('details');
+    if (details) details.open = true;
+    invalid.reportValidity();
+    invalid.focus();
+    status.textContent = '请检查标出的设置项后再保存';
+    return;
+  }
   const values = formValues();
   try {
     const result = await window.settingsAPI.save(values);

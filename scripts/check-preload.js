@@ -312,13 +312,14 @@ app.whenReady().then(async () => {
   }
 
   const preferencesWindow = new BrowserWindow({
-    width: 660,
-    height: 780,
+    width: 960,
+    height: 760,
     show: false,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
       preload: path.join(ROOT, 'settings-preload.js'),
+      backgroundThrottling: false,
     },
   });
   await preferencesWindow.loadFile(path.join(ROOT, 'settings.html'));
@@ -332,8 +333,23 @@ app.whenReady().then(async () => {
     };
     await waitFor(() => document.getElementById('llmModel').value === 'example-model');
     const model = document.getElementById('llmModel').value;
+    document.getElementById('tab-companion').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    const keyboardTabsWork = document.activeElement.id === 'tab-voice' && !document.getElementById('panel-voice').hidden;
+    document.getElementById('tab-ai').click();
+    const tabsWork = !document.getElementById('panel-ai').hidden && document.getElementById('panel-companion').hidden;
     const presetCount = document.getElementById('voicePreset').options.length;
     document.getElementById('apiKey').value = 'unsaved-draft';
+    document.getElementById('apiKey').dispatchEvent(new Event('input', { bubbles: true }));
+    const dirtyMarked = document.getElementById('saveState').dataset.dirty === 'true';
+    document.getElementById('toggleApiKey').click();
+    const keyRevealWorks = document.getElementById('apiKey').type === 'text';
+    document.getElementById('toggleApiKey').click();
+    document.getElementById('tab-voice').click();
+    document.getElementById('llmModel').value = '';
+    document.getElementById('preferences').requestSubmit();
+    const invalidFieldLocated = !document.getElementById('panel-ai').hidden && document.activeElement.id === 'llmModel';
+    document.getElementById('llmModel').value = model;
+    document.getElementById('tab-voice').click();
     document.getElementById('voicePreset').value = 'v5turbo:sched';
     document.getElementById('activateVoice').click();
     const voiceInitialBusy = document.getElementById('voiceStatus').getAttribute('aria-busy') === 'true';
@@ -352,13 +368,19 @@ app.whenReady().then(async () => {
     document.getElementById('proactiveIdleMinutes').value = 12;
     document.getElementById('preferences').requestSubmit();
     await waitFor(() => document.getElementById('status').textContent.includes('已保存'));
-    return { model, presetCount, draftKept, voiceInitialBusy, voiceReady, voiceErrorVisible, status: document.getElementById('status').textContent,
+    const savedBadge = document.getElementById('saveState').dataset.dirty === 'false';
+    return { model, tabsWork, keyboardTabsWork, dirtyMarked, savedBadge, keyRevealWorks, invalidFieldLocated, presetCount, draftKept, voiceInitialBusy, voiceReady, voiceErrorVisible, status: document.getElementById('status').textContent,
       hasKey: document.getElementById('apiKey').value.length > 0, width: document.documentElement.scrollWidth };
   })()`);
   check(settingsInfo.model === 'example-model', '设置页加载和独立 preload 正常');
   check(settingsSaved && settingsInfo.status.includes('已保存'), '设置页表单可保存');
   check(!settingsInfo.hasKey, '设置页不回显 API Key');
-  check(settingsInfo.width <= 660, '设置页没有水平溢出');
+  check(settingsInfo.width <= 960, '设置页没有水平溢出');
+  check(settingsInfo.tabsWork, '设置分类切换正确并保留表单草稿');
+  check(settingsInfo.keyboardTabsWork, '设置分类支持键盘导航');
+  check(settingsInfo.dirtyMarked && settingsInfo.savedBadge, '未保存提示与保存状态正确更新');
+  check(settingsInfo.keyRevealWorks, '仅新输入的 Key 支持按需显示');
+  check(settingsInfo.invalidFieldLocated, '保存时自动定位其他分类中的无效字段');
   check(
     settingsInfo.presetCount === 12 && selectedVoice === 'v5turbo:sched',
     '设置页可选择并加载全部 12 组组合'
@@ -372,15 +394,33 @@ app.whenReady().then(async () => {
   check(settingsInfo.voiceErrorVisible, '启动失败时在按钮旁持续显示具体错误');
   const qaDir = path.join(PROJECT_ROOT, '.source-assets');
   fs.mkdirSync(qaDir, { recursive: true });
+  await preferencesWindow.webContents.executeJavaScript(
+    "document.getElementById('tab-companion').click()"
+  );
+  await new Promise((resolve) => setTimeout(resolve, 150));
   fs.writeFileSync(
     path.join(qaDir, 'settings-preview.png'),
     (await preferencesWindow.webContents.capturePage()).toPNG()
   );
   await preferencesWindow.webContents.executeJavaScript(
-    "document.getElementById('voicePreset').closest('fieldset').scrollIntoView({block:'start'})"
+    "document.getElementById('tab-voice').click()"
   );
+  await new Promise((resolve) => setTimeout(resolve, 150));
   fs.writeFileSync(
     path.join(qaDir, 'voice-settings-preview.png'),
+    (await preferencesWindow.webContents.capturePage()).toPNG()
+  );
+  preferencesWindow.setSize(600, 720);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const narrowSettings = await preferencesWindow.webContents.executeJavaScript(
+    `({width:document.documentElement.scrollWidth,viewport:window.innerWidth})`
+  );
+  check(
+    narrowSettings.width <= narrowSettings.viewport,
+    '窄窗口设置页自动改为顶部导航且无横向溢出'
+  );
+  fs.writeFileSync(
+    path.join(qaDir, 'settings-narrow-preview.png'),
     (await preferencesWindow.webContents.capturePage()).toPNG()
   );
   await win.webContents.executeJavaScript(

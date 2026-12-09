@@ -65,6 +65,7 @@
       "preferences.js",
       "speech-pipeline.js",
       "settings.html",
+      "settings.css",
       "settings.js",
       "settings-preload.js",
       "scripts/fullscreen-monitor.ps1",
