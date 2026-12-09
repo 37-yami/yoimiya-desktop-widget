@@ -175,7 +175,7 @@ npm install
 | 直接启动             | 双击文件夹内的 `run-widget.cmd` → 挂件立即出现（相对路径，文件夹搬到哪都能用） |
 | 快捷方式启动（推荐） | 见下方说明                                                                     |
 
-发布页另附 `YoimiyaWidget.exe` 单文件便携版、`YoimiyaWidget-references-v2.0.0.zip` 五段参考录音包和 `SHA256SUMS` 校验文件。AI 角色语音仍需按[部署指南](docs/gpt-sovits-setup.md)准备运行环境与模型。
+发布页另附 `YoimiyaWidget.exe` 单文件便携版、`YoimiyaWidget-references-v2.0.0.zip` 五段参考录音包、公开语音模型包和 `SHA256SUMS` 校验文件。AI 角色语音仍需按[部署指南](docs/gpt-sovits-setup.md)准备运行环境与模型。
 
 ### 如何用快捷方式启动
 
@@ -262,7 +262,7 @@ https://github.com/user-attachments/assets/9d2138d2-0728-4ff4-9fcb-ea72cc95a6ac
 试听台词：「你好，我是宵宫！忙完手头的事，要不要一起去河边看看烟花？我准备了新的配方，今晚一定会很热闹。」
 若当前阅读器未显示播放器，可[打开试听视频](docs/media/ai-voice-preview.mp4)。
 
-- **公开包**：[`yoimiya_GPT-e120_v2ProPlus_R2.zip`](https://pan.baidu.com/s/1beJ8gAOhNP1eR0Y2U2DUMw?pwd=0621)，提取码 **0621**。包含两个 e120 GPT 检查点、v2ProPlus e8 和 R2 参考音频，可选 **2 组**。
+- **公开包**：从 [GitHub Release 直接下载 `yoimiya_GPT-e120_v2ProPlus_R2.zip`](https://github.com/37-yami/yoimiya-desktop-widget/releases/download/v2.0.0/yoimiya_GPT-e120_v2ProPlus_R2.zip)（约 426 MiB）。包含两个 e120 GPT 检查点、v2ProPlus e8 和 R2 参考音频，可选 **2 组**。
 - **完整包**：包含全部 **12 组**搭配及更多参考音频、试听文件，请邮件联系 [2098545718@qq.com](mailto:2098545718@qq.com) 索取下载链接。
 
 先按[语音部署指南](docs/gpt-sovits-setup.md)安装兼容的 GPT-SoVITS 运行环境，再把公开包放进项目的 `GPT-SoVITS/` 目录，执行：

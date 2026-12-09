@@ -8,12 +8,13 @@
 
 ## 获取模型与运行环境
 
-| 包                                         | 获取方式                                                                                  | 包含内容                                                                  |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| 公开包 `yoimiya_GPT-e120_v2ProPlus_R2.zip` | [百度网盘下载](https://pan.baidu.com/s/1beJ8gAOhNP1eR0Y2U2DUMw?pwd=0621)，提取码 **0621** | GPT long / sched e120、SoVITS v2ProPlus e8、R2 温暖参考音频，**2 组**组合 |
-| 完整包 `yoimiya_最终包.zip`                | 邮件联系 [2098545718@qq.com](mailto:2098545718@qq.com)，索取完整模型包下载链接            | 3 种 GPT × 4 种 SoVITS，**12 组**组合，以及更多参考音频和试听文件         |
+| 包                                         | 获取方式                                                                                                                                | 包含内容                                                                  |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| 公开包 `yoimiya_GPT-e120_v2ProPlus_R2.zip` | [GitHub Release 直接下载](https://github.com/37-yami/yoimiya-desktop-widget/releases/download/v2.0.0/yoimiya_GPT-e120_v2ProPlus_R2.zip) | GPT long / sched e120、SoVITS v2ProPlus e8、R2 温暖参考音频，**2 组**组合 |
+| 完整包 `yoimiya_最终包.zip`                | 邮件联系 [2098545718@qq.com](mailto:2098545718@qq.com)，索取完整模型包下载链接                                                          | 3 种 GPT × 4 种 SoVITS，**12 组**组合，以及更多参考音频和试听文件         |
 
 公开包约 426 MiB，可以独立用于本挂件的角色语音；下载后放到项目的 `GPT-SoVITS/` 目录。
+公开包无需网盘提取码；完整包仍只通过上述邮箱索取。
 两个包都提供权重与参考素材，运行时还需要下述兼容环境。
 
 公开包 SHA-256：`e91312c6b510b5f67bbf9998bf63817ecc98a557a21a25b7186a1c45a9715547`。
@@ -34,6 +35,13 @@
 完整包提供 v5turbo 的模型与声码器。使用 v4 LoRA 时仍需对应底模。
 
 ## 准备公开包（2 组）
+
+可直接点击上方链接下载，也可在项目根目录用 PowerShell 下载：
+
+```powershell
+New-Item -ItemType Directory -Force "GPT-SoVITS" | Out-Null
+curl.exe -L --fail --retry 3 -o "GPT-SoVITS/yoimiya_GPT-e120_v2ProPlus_R2.zip" "https://github.com/37-yami/yoimiya-desktop-widget/releases/download/v2.0.0/yoimiya_GPT-e120_v2ProPlus_R2.zip"
+```
 
 安装 Python ≥ 3.10，在项目根目录运行（准备脚本只用标准库，无需手动解压模型包）：
 

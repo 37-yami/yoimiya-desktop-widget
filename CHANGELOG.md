@@ -6,7 +6,7 @@
 - 接入 GPT-SoVITS 宵宫微调音色，逐句朗读 AI 的实际回答。完整模型包支持 3 种 GPT × 4 种 SoVITS 共 12 组选择，公开包支持 2 组；支持加载、预热、试听和保存模型组合。
 - 本地语音服务按需自动启动，界面持续显示连接、启动、模型载入、预热进度和具体错误；挂件退出时清理自己启动的服务，冷启动合成默认最多等待 120 秒。
 - 参考音频与模型组合独立选择并保存，自动配对 WAV 与文字、显示实际时长。提供 R0、R1、R2、R3 和 9.90 秒 R2 完整台词共五段参考，含台词、时长和校验清单；公开包及完整包均可使用。
-- 发布便携版 EXE、绿色包、五段参考录音 ZIP 及 SHA-256 校验文件。模型权重和 GPT-SoVITS 运行环境仍需另行准备，使用方法见[语音部署指南](https://github.com/37-yami/yoimiya-desktop-widget/blob/v2.0.0/docs/gpt-sovits-setup.md)。
+- 发布便携版 EXE、绿色包、五段参考录音 ZIP 及 SHA-256 校验文件。公开语音模型包提供 GitHub Release 直链下载；完整模型包仍通过邮箱索取，GPT-SoVITS 运行环境需另行准备，使用方法见[语音部署指南](https://github.com/37-yami/yoimiya-desktop-widget/blob/main/docs/gpt-sovits-setup.md)。
 - 偏好设置改为暖色侧栏与三类页面，支持键盘导航、未保存提示、Key 草稿显示、无效字段定位、窄窗口布局及可折叠的手动语音参数。
 - 托盘、设置页、窗口和应用图标统一使用透明宵宫图案，右上角题字改为「宵宫」；原形态使用透明 GIF，README 并排展示两种形态并提供可播放的 AI 试音。
 - 保留五条基础录音，另可通过脚本准备 18 条精选扩展，合计 23 条；问候按时段出现，长录音延长气泡显示。发布构建默认附带五条基础录音，扩展需按[语音指南](https://github.com/37-yami/yoimiya-desktop-widget/blob/v2.0.0/docs/voices/README.md)另行准备。
