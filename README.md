@@ -77,6 +77,7 @@ yoimiya-desktop-widget/
 │   └── voices/               ← 5 条基础 MP3；准备后 extra/ 下另有 18 条精选录音
 ├── tray-icon.png / -32.png    ← 托盘图标（16×16 + 32×32 高 DPI）
 ├── app-icon.png               ← 设置页与窗口图标（256×256）
+├── resources/voice-references/ ← 五段精选参考 WAV 与对应台词清单
 ├── scripts/                   ← 构建 / 启动器 / 自检脚本
 │   ├── fetch_bwiki_voices.py   ← 按链接清单下载语音 / 从 WIKI 更新链接（Python 标准库）
 │   ├── prepare_widget_voices.py ← 把精选的 18 条录音加入本地挂件
@@ -269,7 +270,7 @@ npm.cmd run tts:prepare -- --archive "GPT-SoVITS/yoimiya_GPT-e120_v2ProPlus_R2.z
 ```
 
 重启挂件 →「偏好设置」→「回复声音」，勾选本地微调配置，选择组合后点「启动并加载所选组合」，然后试听。
-参考音频可独立选择，切换后自动使用配套文字，名称与实际时长同步显示；不会改变模型组合。具体见[参考音频说明](docs/gpt-sovits-setup.md#参考音频)。
+仓库内提供[五段可下载的参考 WAV](resources/voice-references/README.md)，包括 9.90 秒的 R2 完整台词。准备脚本会自动导入，可独立选择并同步配套文字和实际时长，不会改变模型组合。具体见[参考音频说明](docs/gpt-sovits-setup.md#参考音频)。
 开启音效、「AI 对话」和「和宵宫聊天」后即可打字交流；本地服务会按需自动启动。
 两个下载包都只提供模型与参考素材，**不包含完整运行环境**。完整包准备方法、配置说明和故障排查见[语音部署指南](docs/gpt-sovits-setup.md)。
 

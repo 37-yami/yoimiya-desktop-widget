@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "R0",
+      "name": "R0 平静",
+      "file": "R0.wav",
+      "promptText": "烟花易逝，人情长存。",
+      "durationSeconds": 3.05,
+      "sha256": "684280340e48c37397558f0d6646961fd5c980b1a223295a2566c9467d0a1491"
+    },
+    {
+      "id": "R1",
+      "name": "R1 兴奋",
+      "file": "R1.wav",
+      "promptText": "我们来玩石头剪刀布吧！听我口令：石头，剪刀，布！好欸，我赢了！我赢了！",
+      "durationSeconds": 7.48,
+      "sha256": "1ea21e6b984cbf136dd1d0c4b72f6fdee05ee295d299a0168c899535af3eecfc"
+    },
+    {
+      "id": "R2",
+      "name": "R2 温暖聊天",
+      "file": "R2.wav",
+      "promptText": "要听我讲故事啊？好呀好呀，这边坐，我给你讲讲最让我自豪的、「长野原」家的故事吧！",
+      "durationSeconds": 7.71,
+      "sha256": "725b3aaeeb75ebb39211a3334c93f9c398d6c8700a2e0ab5b7d088de074cf291"
+    },
+    {
+      "id": "R3",
+      "name": "R3 惊喜",
+      "file": "R3.wav",
+      "promptText": "哇，你做点心的手艺很不一般啊！去祭典上摆摊的话，肯定会成为最热门的那一个吧！",
+      "durationSeconds": 7.06134375,
+      "sha256": "887cacbefd044792b849732c94739d54a77f6c7d4b55e494075478a5e02f5af0"
+    },
+    {
+      "id": "R2-full",
+      "name": "R2 完整台词",
+      "file": "R2-full.wav",
+      "promptText": "要听我讲故事啊？好呀好呀，这边坐，我给你讲讲最让我自豪的、「长野原」家的故事吧！是难得的正经话题哟。",
+      "durationSeconds": 9.9,
+      "sha256": "cac1fffa159997305aec76b7aee202b8ef9890981ba260c6b23a1faddfd75aa8"
+    }
+  ]
+}

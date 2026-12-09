@@ -23,7 +23,56 @@ REFERENCES = {
     'R1': ('兴奋', '我们来玩石头剪刀布吧！听我口令：石头，剪刀，布！好欸，我赢了！我赢了！'),
     'R2': ('温暖聊天', '要听我讲故事啊？好呀好呀，这边坐，我给你讲讲最让我自豪的、「长野原」家的故事吧！'),
     'R3': ('惊喜', '哇，你做点心的手艺很不一般啊！去祭典上摆摊的话，肯定会成为最热门的那一个吧！'),
+    'R2-full': ('完整台词', '要听我讲故事啊？好呀好呀，这边坐，我给你讲讲最让我自豪的、「长野原」家的故事吧！是难得的正经话题哟。'),
 }
+
+
+def reference_seconds(data):
+    import io
+    with wave.open(io.BytesIO(data)) as audio:
+        seconds = audio.getnframes() / audio.getframerate()
+        if (not 3 <= seconds <= 10 or audio.getnchannels() != 1 or
+                len(audio.readframes(audio.getnframes())) != audio.getnframes() * audio.getsampwidth()):
+            raise ValueError('Reference must be a complete mono PCM WAV between 3 and 10 seconds')
+    return seconds
+
+
+def bundled_references(root):
+    directory = Path(root) / 'resources/voice-references'
+    manifest = directory / 'manifest.json'
+    if not manifest.exists():
+        return {}  # Compatibility with standalone deployments using only their model archive.
+    catalog = json.loads(manifest.read_text(encoding='utf-8'))
+    if catalog.get('version') != 1 or not isinstance(catalog.get('entries'), list):
+        raise ValueError('Unsupported bundled reference catalog')
+    result = {}
+    for item in catalog['entries']:
+        key, filename = item['id'], item['file']
+        if key not in REFERENCES or key in result or not isinstance(filename, str):
+            raise ValueError('Invalid or duplicate bundled reference')
+        source = (directory / filename).resolve()
+        if source.parent != directory.resolve() or source.suffix != '.wav':
+            raise ValueError('Invalid bundled reference filename')
+        data = source.read_bytes()
+        seconds = reference_seconds(data)
+        if (hashlib.sha256(data).hexdigest() != item['sha256'] or
+                item['promptText'] != REFERENCES[key][1] or
+                abs(seconds - item['durationSeconds']) > 0.001):
+            raise ValueError(f'Bundled reference metadata does not match: {key}')
+        result[key] = dict(path=source, seconds=seconds)
+    return result
+
+
+def copy_reference(source, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = Path(source).read_bytes()
+    part = target.with_name(target.name + '.part')
+    try:
+        part.write_bytes(data)
+        part.replace(target)
+    finally:
+        part.unlink(missing_ok=True)
+    return hashlib.sha256(data).hexdigest()
 
 
 def atomic_json(dest, value):
@@ -97,6 +146,7 @@ def inference_config(runtime, model, gpt_file, sovits_file, device='cuda'):
 def prepare(archive_path=DEFAULT_ARCHIVE, runtime=None, model='v2ProPlus', gpt='long', reference='R2',
             python_path=None, root=ROOT, device='cuda'):
     root = Path(root).resolve()
+    bundled = bundled_references(root)
     dest = root / 'GPT-SoVITS/yoimiya-finetuned'
     with zipfile.ZipFile(archive_path) as archive:
         identity = json.dumps([(item.filename, item.CRC, item.file_size) for item in archive.infolist()])
@@ -117,8 +167,8 @@ def prepare(archive_path=DEFAULT_ARCHIVE, runtime=None, model='v2ProPlus', gpt='
                 raise ValueError(f'Ambiguous reference in archive: {key}')
             if matches:
                 ref_sources[key] = matches[0]
-        if reference not in ref_sources or gpt not in gpt_sources or model not in sovits_sources:
-            raise ValueError(f'Selected combination/reference is not in this archive. GPT: {list(gpt_sources)}, SoVITS: {list(sovits_sources)}; public package uses R2.')
+        if (reference not in ref_sources and reference not in bundled) or gpt not in gpt_sources or model not in sovits_sources:
+            raise ValueError(f'Selected combination/reference is not in this archive or bundled library. GPT: {list(gpt_sources)}, SoVITS: {list(sovits_sources)}')
         vocoder_member = prefix + 'GPT_SoVITS/pretrained_models/gsv-v5-pretrained/vocoder.pth'
         if 'v5turbo' in sovits_sources and vocoder_member not in names:
             raise ValueError('The v5turbo model requires its matching vocoder in the archive')
@@ -126,16 +176,14 @@ def prepare(archive_path=DEFAULT_ARCHIVE, runtime=None, model='v2ProPlus', gpt='
         python_path = Path(python_path or runtime / 'runtime/python.exe').resolve()
         if not python_path.is_file():
             raise ValueError(f'Python runtime missing: {python_path}')
-        # Import all valid available references, independently of the model combinations.
-        import io
+        # Bundled curated references take priority; weights still come from the model ZIP.
         references = []
-        for key, member in ref_sources.items():
+        for key in REFERENCES:
+            if key not in bundled and key not in ref_sources:
+                continue
             try:
-                with wave.open(io.BytesIO(archive.read(member))) as audio:
-                    seconds = audio.getnframes() / audio.getframerate()
-                    if not 3 <= seconds <= 10 or audio.getnchannels() != 1:
-                        raise ValueError('Reference must be a mono WAV between 3 and 10 seconds')
-            except (wave.Error, ValueError):
+                seconds = bundled[key]['seconds'] if key in bundled else reference_seconds(archive.read(ref_sources[key]))
+            except (wave.Error, ValueError, EOFError):
                 if key == reference:
                     raise ValueError('Reference must be a mono PCM WAV between 3 and 10 seconds') from None
                 continue
@@ -147,8 +195,11 @@ def prepare(archive_path=DEFAULT_ARCHIVE, runtime=None, model='v2ProPlus', gpt='
         ref_path = dest / 'ref_audio' / f'{reference}.wav'
         members = [(gpt_sources[key], target) for key, target in gpt_paths.items()]
         members += [(sovits_sources[key], target) for key, target in sovits_paths.items()]
-        members += [(ref_sources[item['id']], Path(item['refAudioPath'])) for item in references]
         digests = {str(target): copy_member(archive, member, target) for member, target in members}
+        for item in references:
+            target, key = Path(item['refAudioPath']), item['id']
+            digests[str(target)] = (copy_reference(bundled[key]['path'], target) if key in bundled
+                                    else copy_member(archive, ref_sources[key], target))
         if 'v5turbo' in sovits_sources:
             vocoder = runtime / 'GPT_SoVITS/pretrained_models/gsv-v5-pretrained/vocoder.pth'
             copy_member(archive, vocoder_member, vocoder)
@@ -184,7 +235,7 @@ def main():
     args = parser.parse_args()
     try:
         prepare(args.archive, args.runtime, args.model, args.gpt, args.reference, args.python, device=args.device)
-    except (OSError, ValueError, KeyError, zipfile.BadZipFile, wave.Error) as error:
+    except (OSError, ValueError, KeyError, TypeError, EOFError, zipfile.BadZipFile, wave.Error) as error:
         print(f'Preparation failed: {error}', file=sys.stderr)
         return 1
     return 0

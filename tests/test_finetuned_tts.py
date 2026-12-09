@@ -2,6 +2,7 @@
 import importlib.util
 import io
 import json
+import shutil
 from pathlib import Path
 import tempfile
 import unittest
@@ -44,6 +45,18 @@ class FinetunedTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'not in this archive'):
                 setup.prepare(archive, runtime, model='v4', root=root)
             self.assertEqual((root / setup.PROFILE_NAME).read_bytes(), profile_before)
+            # A normal clone supplies all five WAVs even with the small public weights ZIP.
+            shutil.copytree(ROOT / 'resources/voice-references', root / 'resources/voice-references')
+            with patch.object(setup, 'check_runtime', return_value=runtime), patch('builtins.print'):
+                bundled = setup.prepare(archive, runtime, root=root, reference='R2-full')
+            self.assertEqual(len(bundled['variants']), 2)
+            self.assertEqual(len(bundled['references']), 5)
+            self.assertEqual(bundled['activeReference'], 'R2-full')
+            self.assertEqual(bundled['references'][-1]['durationSeconds'], 9.9)
+            for item in bundled['references']:
+                self.assertTrue(Path(item['refAudioPath']).is_relative_to(root / 'GPT-SoVITS'))
+                self.assertEqual(Path(item['refAudioPath']).read_bytes(),
+                                 (ROOT / 'resources/voice-references' / (item['id'] + '.wav')).read_bytes())
 
     def test_final_archive_generates_all_twelve_combinations_and_a_valid_reference(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -80,12 +93,24 @@ class FinetunedTests(unittest.TestCase):
                 self.assertTrue(Path(variant['gptWeights']).is_file())
             self.assertFalse((root.parent / 'outside.txt').exists())
             self.assertTrue(Path(profile['ttsRefAudioPath']).is_file())
-            self.assertEqual(len(profile['sha256']), 11)
-            self.assertEqual([r['id'] for r in profile['references']], ['R0', 'R1', 'R2', 'R3'])
+            self.assertEqual(len(profile['sha256']), 12)
+            self.assertEqual([r['id'] for r in profile['references']], list(setup.REFERENCES))
             for reference in profile['references']:
                 self.assertTrue(Path(reference['refAudioPath']).is_file())
                 self.assertEqual(reference['promptText'], setup.REFERENCES[reference['id']][1])
                 self.assertEqual(reference['durationSeconds'], 4)
+
+    def test_bundled_library_has_all_five_verified_references_and_rejects_a_corrupt_download(self):
+        self.assertEqual(list(setup.bundled_references(ROOT)), list(setup.REFERENCES))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dest = root / 'resources/voice-references'
+            shutil.copytree(ROOT / 'resources/voice-references', dest)
+            content = bytearray((dest / 'R2-full.wav').read_bytes())
+            content[-2] ^= 1
+            (dest / 'R2-full.wav').write_bytes(content)
+            with self.assertRaisesRegex(ValueError, 'metadata does not match'):
+                setup.bundled_references(root)
 
     def test_old_runtime_is_rejected_without_importing_models(self):
         with tempfile.TemporaryDirectory() as directory:
