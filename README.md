@@ -218,6 +218,9 @@ npm install
 推荐先用右键 →「偏好设置」填写接口地址、模型和 Key，保存后再勾选「AI 对话」。
 也可以把仓库的 `.env.example` 复制为 `.env.local`，在本地填写；设置页保存的值优先于该文件。
 
+**本文以 DeepSeek 为例，也可更换为其他兼容 OpenAI Chat Completions 格式的 API。**
+在「偏好设置 → AI 连接」中填写所用服务的接口地址、模型名称和 API Key 即可；角色语音会朗读该服务生成的回复。
+
 ```ini
 DEEPSEEK_API_KEY=sk-xxxx
 DEEPSEEK_MODEL=deepseek-flash
@@ -225,7 +228,7 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 ```
 
 - 上例使用项目的默认连接配置；模型名称需与所用服务支持的名称一致。
-- 使用其他兼容服务时，填写该服务的接口地址、模型和 Key。
+- `.env.local` 中的 `DEEPSEEK_*` 是沿用的配置项名称，连接其他兼容服务时也使用这三个配置项。
 - 验证命令：`node scripts/test-deepseek.mjs`
 - 本地部署 GPT-SoVITS 并接入挂件的步骤见 [docs/gpt-sovits-setup.md](docs/gpt-sovits-setup.md)；
   更早的试验记录与 Live2D 说明见 `docs/poc/` 目录。
@@ -246,7 +249,14 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 
 ## 🎙️ AI 角色语音（可选）
 
-启用后，挂件会用宵宫微调音色朗读 DeepSeek 的实际回答。固定台词仍可直接播放，不依赖语音模型。
+启用后，挂件会用宵宫微调音色朗读所接 AI 服务的实际回答（本文以 DeepSeek 为例）。固定台词仍可直接播放，不依赖语音模型。
+
+**点击试听**：下面是 `v2ProPlus e8 + GPT long e120 + R2` 实际合成的效果，使用公开包中的模型与参考音频，未经变声处理。播放器可直接开启声音播放。
+
+https://github.com/user-attachments/assets/9d2138d2-0728-4ff4-9fcb-ea72cc95a6ac
+
+试听台词：「你好，我是宵宫！忙完手头的事，要不要一起去河边看看烟花？我准备了新的配方，今晚一定会很热闹。」
+若当前阅读器未显示播放器，可[打开试听视频](docs/media/ai-voice-preview.mp4)。
 
 - **公开包**：[`yoimiya_GPT-e120_v2ProPlus_R2.zip`](https://pan.baidu.com/s/1beJ8gAOhNP1eR0Y2U2DUMw?pwd=0621)，提取码 **0621**。包含两个 e120 GPT 检查点、v2ProPlus e8 和 R2 参考音频，可选 **2 组**。
 - **完整包**：包含全部 **12 组**搭配及更多参考音频、试听文件，请邮件联系 [2098545718@qq.com](mailto:2098545718@qq.com) 索取下载链接。
