@@ -16,6 +16,32 @@ spec.loader.exec_module(setup)
 
 
 class FinetunedTests(unittest.TestCase):
+    def test_public_archive_prepares_only_its_two_combinations_without_full_package_assets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = root / 'runtime'
+            (runtime / 'runtime').mkdir(parents=True)
+            (runtime / 'runtime/python.exe').write_bytes(b'python')
+            data = io.BytesIO()
+            with wave.open(data, 'wb') as audio:
+                audio.setnchannels(1); audio.setsampwidth(2); audio.setframerate(16000)
+                audio.writeframes(bytes(16000 * 2 * 4))
+            archive = root / 'public.zip'
+            with zipfile.ZipFile(archive, 'w') as z:
+                prefix = 'yoimiya_GPT-e120_v2ProPlus_R2/'
+                z.writestr(prefix + setup.SOVITS['v2ProPlus'], b'v2ProPlus')
+                for key in ('long', 'sched'):
+                    z.writestr(prefix + f'GPT_weights_v2ProPlus/yoimiya_{key}-e120.ckpt', key.encode())
+                z.writestr(prefix + 'ref_audio/R2_warm.wav', data.getvalue())
+            with patch.object(setup, 'check_runtime', return_value=runtime), patch('builtins.print'):
+                result = setup.prepare(archive, runtime, root=root)
+            self.assertEqual([v['id'] for v in result['variants']], ['v2ProPlus:long', 'v2ProPlus:sched'])
+            self.assertFalse((runtime / 'GPT_SoVITS/pretrained_models/gsv-v5-pretrained').exists())
+            profile_before = (root / setup.PROFILE_NAME).read_bytes()
+            with self.assertRaisesRegex(ValueError, 'not in this archive'):
+                setup.prepare(archive, runtime, model='v4', root=root)
+            self.assertEqual((root / setup.PROFILE_NAME).read_bytes(), profile_before)
+
     def test_final_archive_generates_all_twelve_combinations_and_a_valid_reference(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

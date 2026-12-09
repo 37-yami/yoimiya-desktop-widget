@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Import the local Yoimiya final ZIP and configure an api_v2 runtime (stdlib only)."""
+"""Import a Yoimiya public or full model ZIP and configure api_v2 (stdlib only)."""
 import argparse
 import hashlib
 import json
@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ARCHIVE = ROOT / 'GPT-SoVITS/yoimiya_最终包.zip'
+PUBLIC_ARCHIVE = ROOT / 'GPT-SoVITS/yoimiya_GPT-e120_v2ProPlus_R2.zip'
 PROFILE_NAME = 'yoimiya-voice.local.json'
 SOVITS = {
     'v2ProPlus': 'SoVITS_weights_v2ProPlus/yoimiya_v2ProPlus_e8_s136.pth',
@@ -96,10 +97,6 @@ def inference_config(runtime, model, gpt_file, sovits_file, device='cuda'):
 def prepare(archive_path=DEFAULT_ARCHIVE, runtime=None, model='v2ProPlus', gpt='long', reference='R2',
             python_path=None, root=ROOT, device='cuda'):
     root = Path(root).resolve()
-    runtime = check_runtime(runtime or root / 'GPT-SoVITS/runtime-current', model)
-    python_path = Path(python_path or runtime / 'runtime/python.exe').resolve()
-    if not python_path.is_file():
-        raise ValueError(f'Python runtime missing: {python_path}')
     dest = root / 'GPT-SoVITS/yoimiya-finetuned'
     with zipfile.ZipFile(archive_path) as archive:
         identity = json.dumps([(item.filename, item.CRC, item.file_size) for item in archive.infolist()])
@@ -107,13 +104,22 @@ def prepare(archive_path=DEFAULT_ARCHIVE, runtime=None, model='v2ProPlus', gpt='
         names = archive.namelist()
         markers = [name for name in names if name.endswith('/SoVITS_weights_v2ProPlus/yoimiya_v2ProPlus_e8_s136.pth')]
         if len(markers) != 1:
-            raise ValueError('Expected one Yoimiya final package in the ZIP')
+            raise ValueError('Expected one Yoimiya model package in the ZIP')
         prefix = markers[0].split('SoVITS_weights_v2ProPlus/')[0]
-        gpt_member = prefix + (f'GPT_weights_v2ProPlus/yoimiya_{gpt}-e120.ckpt' if gpt != 'original' else 'GPT_SoVITS/pretrained_models/s1v3.ckpt')
-        sovits_member = prefix + SOVITS[model]
+        gpt_sources = {key: prefix + ('GPT_SoVITS/pretrained_models/s1v3.ckpt' if key == 'original' else f'GPT_weights_v2ProPlus/yoimiya_{key}-e120.ckpt')
+                       for key in ('original', 'long', 'sched')}
+        gpt_sources = {key: member for key, member in gpt_sources.items() if member in names}
+        sovits_sources = {key: prefix + rel for key, rel in SOVITS.items() if prefix + rel in names}
         ref_members = [name for name in names if name.startswith(prefix + f'ref_audio/{reference}_') and name.endswith('.wav')]
-        if len(ref_members) != 1 or gpt_member not in names or sovits_member not in names:
-            raise ValueError('Selected model or reference is missing from the final package')
+        if len(ref_members) != 1 or gpt not in gpt_sources or model not in sovits_sources:
+            raise ValueError(f'Selected combination/reference is not in this archive. GPT: {list(gpt_sources)}, SoVITS: {list(sovits_sources)}; public package uses R2.')
+        vocoder_member = prefix + 'GPT_SoVITS/pretrained_models/gsv-v5-pretrained/vocoder.pth'
+        if 'v5turbo' in sovits_sources and vocoder_member not in names:
+            raise ValueError('The v5turbo model requires its matching vocoder in the archive')
+        runtime = check_runtime(runtime or root / 'GPT-SoVITS/runtime-current', model)
+        python_path = Path(python_path or runtime / 'runtime/python.exe').resolve()
+        if not python_path.is_file():
+            raise ValueError(f'Python runtime missing: {python_path}')
         # Validate the real WAV duration before changing the deployment profile.
         import io
         ref_bytes = archive.read(ref_members[0])
@@ -121,16 +127,16 @@ def prepare(archive_path=DEFAULT_ARCHIVE, runtime=None, model='v2ProPlus', gpt='
             seconds = audio.getnframes() / audio.getframerate()
             if not 3 <= seconds <= 10 or audio.getnchannels() != 1:
                 raise ValueError('Reference must be a mono WAV between 3 and 10 seconds')
-        gpt_paths = {key: dest / (f'yoimiya_{key}-e120.ckpt' if key != 'original' else 's1v3.ckpt') for key in ('original', 'long', 'sched')}
-        sovits_paths = {key: dest / Path(rel).name for key, rel in SOVITS.items()}
-        gpt_path, sovits_path = gpt_paths[gpt], sovits_paths[model]
+        gpt_paths = {key: dest / Path(member).name for key, member in gpt_sources.items()}
+        sovits_paths = {key: dest / Path(member).name for key, member in sovits_sources.items()}
         ref_path = dest / 'ref_audio' / f'{reference}.wav'
-        members = [(prefix + ('GPT_SoVITS/pretrained_models/s1v3.ckpt' if key == 'original' else f'GPT_weights_v2ProPlus/yoimiya_{key}-e120.ckpt'), target) for key, target in gpt_paths.items()]
-        members += [(prefix + SOVITS[key], target) for key, target in sovits_paths.items()]
+        members = [(gpt_sources[key], target) for key, target in gpt_paths.items()]
+        members += [(sovits_sources[key], target) for key, target in sovits_paths.items()]
         members.append((ref_members[0], ref_path))
         digests = {str(target): copy_member(archive, member, target) for member, target in members}
-        vocoder = runtime / 'GPT_SoVITS/pretrained_models/gsv-v5-pretrained/vocoder.pth'
-        copy_member(archive, prefix + 'GPT_SoVITS/pretrained_models/gsv-v5-pretrained/vocoder.pth', vocoder)
+        if 'v5turbo' in sovits_sources:
+            vocoder = runtime / 'GPT_SoVITS/pretrained_models/gsv-v5-pretrained/vocoder.pth'
+            copy_member(archive, vocoder_member, vocoder)
     variants = []
     for sovits_name, sovits_file in sovits_paths.items():
         for gpt_name, gpt_file in gpt_paths.items():
@@ -146,13 +152,13 @@ def prepare(archive_path=DEFAULT_ARCHIVE, runtime=None, model='v2ProPlus', gpt='
                    model=model, gpt=gpt, reference=reference, sha256=digests,
                    activePreset=f'{model}:{gpt}', variants=variants, device=device)
     atomic_json(root / PROFILE_NAME, profile)
-    print(f'Prepared: {profile["name"]}\nProfile: {root / PROFILE_NAME}\nStart: scripts\\start-gpt-sovits.cmd')
+    print(f'Prepared {len(variants)} combinations: {profile["name"]}\nProfile: {root / PROFILE_NAME}\nStart: scripts\\start-gpt-sovits.cmd')
     return profile
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--archive', type=Path, default=DEFAULT_ARCHIVE)
+    parser.add_argument('--archive', type=Path, default=DEFAULT_ARCHIVE if DEFAULT_ARCHIVE.exists() else PUBLIC_ARCHIVE)
     parser.add_argument('--runtime', type=Path, default=ROOT / 'GPT-SoVITS/runtime-current')
     parser.add_argument('--python', type=Path)
     parser.add_argument('--model', choices=SOVITS, default='v2ProPlus')

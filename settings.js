@@ -43,7 +43,7 @@ function showVoiceState(data) {
   voicePreset.value = data.voiceActivePreset || '';
   document.getElementById('activateVoice').disabled = !voicePreset.options.length;
   document.getElementById('voiceProfileStatus').textContent = data.voiceProfileName
-    ? `已准备：${data.voiceProfileName}。勾选本地配置时使用配套参考音频。`
+    ? `已准备 ${data.voicePresets?.length || 0} 组：${data.voiceProfileName}。勾选本地配置时使用配套参考音频。`
     : '尚未准备本地微调配置，详见 GPT-SoVITS 部署指南。仍可手动填写服务和参考音频。';
 }
 

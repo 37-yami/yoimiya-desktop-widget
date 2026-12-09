@@ -128,4 +128,4 @@ python scripts/prepare_widget_voices.py --cache "D:\你的素材目录"
 5. 仍有问题时运行 `npm.cmd run test:preload`，或在开发者工具 Console 中查看音频加载错误。
 
 这些录音用于固定的本地台词。AI 生成内容由系统声音或自行部署的 GPT-SoVITS 朗读，
-微调模型的 12 种组合与接入方式见 [GPT-SoVITS 部署指南](../gpt-sovits-setup.md)。
+微调模型公开包（2 组）、完整包（12 组）的下载与接入方式见 [GPT-SoVITS 部署指南](../gpt-sovits-setup.md)。

@@ -1,4 +1,4 @@
-# 宵宫微调语音：部署、12 种组合与挂件接入
+# 宵宫微调语音：下载、部署与组合选择
 
 [返回首页](../README.md) · [预录台词与语音](voices/README.md)
 
@@ -8,8 +8,16 @@
 
 ## 获取模型与运行环境
 
-模型最终包的百度网盘链接由维护者后续提供。将下载的包保存为项目内 `GPT-SoVITS/yoimiya_最终包.zip`，
-或者准备时通过 `--archive` 指定路径。包内包括微调权重、参考音频和试听文件，不包含完整推理运行环境。
+| 包                                         | 获取方式                                                                                  | 包含内容                                                                  |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| 公开包 `yoimiya_GPT-e120_v2ProPlus_R2.zip` | [百度网盘下载](https://pan.baidu.com/s/1beJ8gAOhNP1eR0Y2U2DUMw?pwd=0621)，提取码 **0621** | GPT long / sched e120、SoVITS v2ProPlus e8、R2 温暖参考音频，**2 组**组合 |
+| 完整包 `yoimiya_最终包.zip`                | 邮件联系 [2098545718@qq.com](mailto:2098545718@qq.com)，索取完整模型包下载链接            | 3 种 GPT × 4 种 SoVITS，**12 组**组合，以及更多参考音频和试听文件         |
+
+公开包约 426 MiB，可以独立用于本挂件的角色语音；下载后放到项目的 `GPT-SoVITS/` 目录。
+两个包都提供权重与参考素材，运行时还需要下述兼容环境。
+
+公开包 SHA-256：`e91312c6b510b5f67bbf9998bf63817ecc98a557a21a25b7186a1c45a9715547`。
+可用 `Get-FileHash "GPT-SoVITS/yoimiya_GPT-e120_v2ProPlus_R2.zip" -Algorithm SHA256` 核对。
 
 使用支持 **v2ProPlus / v4 / v5turbo** 的 [GPT-SoVITS 官方运行环境](https://github.com/bilibili/GPT-SoVITS)，
 默认放在 `GPT-SoVITS/runtime-current/`；也可指定已有兼容目录。
@@ -20,10 +28,27 @@
 - `api_v2.py`、配套 `GPT_SoVITS/` 代码与 Python 依赖；Windows 整合包通常自带 `runtime/python.exe`。
 - `GPT_SoVITS/pretrained_models/chinese-roberta-wwm-ext-large/` 和 `chinese-hubert-base/`。
 - v2ProPlus 所需的 `pretrained_models/sv/pretrained_eres2netv2w24s4ep4.ckpt`。
-- v4 两种 LoRA 所需的 `pretrained_models/gsv-v4-pretrained/s2Gv4.pth` 和 `vocoder.pth`。
+- 使用完整包中的 v4 LoRA 时，还需要 `pretrained_models/gsv-v4-pretrained/s2Gv4.pth` 和 `vocoder.pth`。
 - 中文发音所需的 `GPT_SoVITS/text/G2PWModel/`（含 `g2pW.onnx` 等配套文件），以及运行环境的语言识别模型和 NLTK 数据。
 
-v5turbo 的模型与声码器由最终包提供。v4 LoRA 仍需底模；最终包不能替代底模下载。
+完整包提供 v5turbo 的模型与声码器。使用 v4 LoRA 时仍需对应底模。
+
+## 准备公开包（2 组）
+
+安装 Python ≥ 3.10，在项目根目录运行（准备脚本只用标准库，无需手动解压模型包）：
+
+```powershell
+npm.cmd run tts:prepare -- --archive "GPT-SoVITS/yoimiya_GPT-e120_v2ProPlus_R2.zip"
+```
+
+将生成 `v2ProPlus + GPT long` 和 `v2ProPlus + GPT sched` 两个选项，默认选 long；参考音频使用 R2。
+运行环境在其他位置时：
+
+```powershell
+python scripts/prepare_finetuned_tts.py --archive "D:\模型\yoimiya_GPT-e120_v2ProPlus_R2.zip" --runtime "D:\GPT-SoVITS"
+```
+
+准备完成后直接进行下文的「在挂件中自动启动」。公开包不提供的模型不会出现在选择列表中。
 
 ## 准备全部 12 种组合
 
@@ -31,6 +56,8 @@ v5turbo 的模型与声码器由最终包提供。v4 LoRA 仍需底模；最终�
 
 ```powershell
 npm.cmd run tts:prepare
+# 也可明确指定完整包：
+python scripts/prepare_finetuned_tts.py --archive "GPT-SoVITS/yoimiya_最终包.zip"
 ```
 
 其他路径可直接指定：
@@ -40,7 +67,7 @@ python scripts/prepare_finetuned_tts.py --archive "D:\模型\yoimiya_最终包.z
 # 若 Python 不在运行环境的 runtime/python.exe 下，加 --python "D:\环境\python.exe"
 ```
 
-脚本从 ZIP 中导入实际使用的权重，去掉三个 GPT 目录中重复的副本，保留 **3 × 4 = 12** 种组合：
+指定完整包时，脚本从 ZIP 导入权重，去掉重复的 GPT 副本，保留 **3 × 4 = 12** 种组合：
 
 | GPT                                | SoVITS 可选项                                                 |
 | ---------------------------------- | ------------------------------------------------------------- |
@@ -54,11 +81,13 @@ v5turbo 的 SoVITS 是官方底模，微调的是搭配的 GPT；v2ProPlus 和 v
 
 脚本生成：
 
-- `GPT-SoVITS/yoimiya-finetuned/`：权重、参考音频和 12 个独立推理 YAML。
+- `GPT-SoVITS/yoimiya-finetuned/`：权重、参考音频和各组合的独立推理 YAML。
 - 项目根目录 `yoimiya-voice.local.json`：模型组合、当前选择、参考文字与本机绝对路径。
 
 这些文件均留在本地。脚本不改运行环境的默认 `tts_infer.yaml`，原始 ZIP 保留。
+准备命令按所选压缩包生成组合列表：公开包为 2 组，完整包为 12 组；重新准备完整包即可恢复全部选项。
 重新准备会把当前选择恢复为命令指定的默认组合；准备失败时不会发布新的本地配置。
+未指定 `--archive` 时，脚本优先使用本地完整包；没有完整包时使用上述公开包。
 
 ## 在挂件中自动启动
 
@@ -94,7 +123,7 @@ python scripts/start_finetuned_tts.py --preset v5turbo:sched
 ## 在挂件中选择、试听和聊天
 
 1. 重启挂件，右键 →「偏好设置」→「回复声音」。
-2. 勾选「使用本地宵宫微调配置」。已准备成功时会显示模型组合及 12 个选项。
+2. 勾选「使用本地宵宫微调配置」。准备成功后显示当前包的可用组合，公开包 2 个，完整包 12 个。
 3. 选择一组，点「启动并加载所选组合」。该操作会暂停当前回复，自动启动尚未运行的服务，加载两组权重并合成一句进行预热；成功后保存选择，下次启动服务继续使用。
 4. 点「试听角色声音」。它只调用语音服务，不调用 DeepSeek；失败会显示错误，不用系统声音冒充成功。
 5. 保存设置，确认「开启音效」和音量正常，开启「AI 对话」及「和宵宫聊天」，打字回车。
@@ -107,7 +136,7 @@ python scripts/start_finetuned_tts.py --preset v5turbo:sched
 
 ## 参考音频
 
-最终包内的四段 WAV 均为 32 kHz 单声道，已检查实际时长：
+完整包内的四段 WAV 均为 32 kHz 单声道，已检查实际时长；公开包只附带 R2：
 
 | 选项        | 时长    | 文字                                                                             |
 | ----------- | ------- | -------------------------------------------------------------------------------- |
@@ -127,7 +156,7 @@ python scripts/start_finetuned_tts.py --preset v5turbo:sched
 npm.cmd run tts:test
 # 使用同一配置朗读自定义内容：
 node scripts/test-tts.mjs --text "你好，今天也一起去看烟花吧。"
-# 逐一加载 12 组并各保存一句试听，结束后恢复当前组合：
+# 逐一加载已准备的组合并各保存一句试听，结束后恢复当前组合：
 npm.cmd run tts:test:matrix
 ```
 

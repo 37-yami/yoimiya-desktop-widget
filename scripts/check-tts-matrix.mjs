@@ -6,8 +6,8 @@ const require = createRequire(import.meta.url);
 const { loadVoiceProfile } = require('../tts-profile');
 const { checkTtsHealth, switchTtsWeights, ttsLocal } = require('../tts');
 const profile = loadVoiceProfile(path.resolve('.'));
-if (!profile || profile.variants.length !== 12)
-  throw new Error('请先运行 npm.cmd run tts:prepare，准备完整 12 组模型');
+if (!profile || !profile.variants.length)
+  throw new Error('请先运行 npm.cmd run tts:prepare，准备公开包或完整包中的模型');
 if (!(await checkTtsHealth({ baseUrl: profile.ttsBaseUrl }))) throw new Error('请先启动语音服务');
 const output = path.resolve('.source-assets/tts-matrix');
 fs.mkdirSync(output, { recursive: true });

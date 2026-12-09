@@ -5,7 +5,7 @@
 - 右键角色或托盘 → **偏好设置**，可填写 AI 接口、模型和 Key，调整主动搭话与跨午夜免打扰时段。
 - 本地语音支持 **5 条基础台词 + 18 条精选扩展，共 23 条**；问候按时段出现，长录音会延长气泡显示。[查看台词与语音使用指南](docs/voices/README.md)。
 - 右键 → **和宵宫聊天** 可打开打字输入条，保留最近 30 分钟内最多 10 轮对话；麦克风入口目前为功能预告。
-- AI 回复逐句显示、逐句合成并顺序播放。支持宵宫微调模型的 **12 种组合选择与独立试听**，本地语音服务可按需自动启动并显示进度；未配置 GPT-SoVITS 时，可用系统中文声音朗读对应文字。
+- AI 回复逐句显示、逐句合成并顺序播放。公开语音包提供 **2 种组合**，完整包提供 **12 种组合**，均支持选择与独立试听；本地语音服务可按需自动启动并显示进度。
 - AI 形态更新为统一的圆润 Q 版透明形象；待机时以逐帧 WebP 循环眨眼和轻挥手，互动时切换五种情绪。右键 → **形象切换 → AI 形态** 查看。
 - 微调模型的下载准备、启动和接入步骤见 [GPT-SoVITS 语音指南](docs/gpt-sovits-setup.md)；Live2D 仍为独立实验页面。
 
@@ -244,6 +244,25 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 
 ---
 
+## 🎙️ AI 角色语音（可选）
+
+启用后，挂件会用宵宫微调音色朗读 DeepSeek 的实际回答。固定台词仍可直接播放，不依赖语音模型。
+
+- **公开包**：[`yoimiya_GPT-e120_v2ProPlus_R2.zip`](https://pan.baidu.com/s/1beJ8gAOhNP1eR0Y2U2DUMw?pwd=0621)，提取码 **0621**。包含两个 e120 GPT 检查点、v2ProPlus e8 和 R2 参考音频，可选 **2 组**。
+- **完整包**：包含全部 **12 组**搭配及更多参考音频、试听文件，请邮件联系 [2098545718@qq.com](mailto:2098545718@qq.com) 索取下载链接。
+
+先按[语音部署指南](docs/gpt-sovits-setup.md)安装兼容的 GPT-SoVITS 运行环境，再把公开包放进项目的 `GPT-SoVITS/` 目录，执行：
+
+```powershell
+npm.cmd run tts:prepare -- --archive "GPT-SoVITS/yoimiya_GPT-e120_v2ProPlus_R2.zip"
+```
+
+重启挂件 →「偏好设置」→「回复声音」，勾选本地微调配置，选择组合后点「启动并加载所选组合」，然后试听。
+开启音效、「AI 对话」和「和宵宫聊天」后即可打字交流；本地服务会按需自动启动。
+两个下载包都只提供模型与参考素材，**不包含完整运行环境**。完整包准备方法、配置说明和故障排查见[语音部署指南](docs/gpt-sovits-setup.md)。
+
+---
+
 ## 🔧 自定义
 
 ### 修改台词与替换语音
@@ -325,7 +344,7 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 | `npm run voices:download` | 按公开清单获取 74 条可选语音，默认保存到本地忽略目录  |
 | `npm run voices:refresh`  | 重新提取 WIKI 链接，不下载音频                        |
 | `npm run voices:prepare`  | 准备精选 18 条录音，追加到本地挂件（无模型依赖）      |
-| `npm run tts:prepare`     | 从最终模型包准备 12 种 GPT / SoVITS 组合              |
+| `npm run tts:prepare`     | 按所选语音包准备可用组合（公开包 2 组、完整包 12 组） |
 | `npm run tts:start`       | 启动已配置的本地语音服务                              |
 | `npm run tts:test`        | 预热并合成试听 WAV                                    |
 | `npm run lint`            | ESLint 检查                                           |
