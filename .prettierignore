@@ -7,3 +7,7 @@ yoimiya-transparent.gif
 
 # GPT-SoVITS 本地语音服务
 GPT-SoVITS/
+.source-assets/
+.superpowers/
+characters/yoimiya/voices/extra/
+yoimiya-voice*.local.json

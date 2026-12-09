@@ -33,7 +33,9 @@ if (!config.apiKey) {
   process.exit(1);
 }
 
-console.log(`配置: model=${config.model}  baseUrl=${config.baseUrl}  key=${config.apiKey.slice(0, 6)}***`);
+console.log(
+  `配置: model=${config.model}  baseUrl=${config.baseUrl}  key=${config.apiKey.slice(0, 6)}***`
+);
 console.log('--- 用户: 宵宫，今天晚上有什么安排吗？ ---');
 
 const sp = new SentenceSplitter();

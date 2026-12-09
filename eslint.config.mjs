@@ -3,7 +3,16 @@ import globals from 'globals';
 
 export default [
   {
-    ignores: ['node_modules/**', 'dist/**', 'release/**', 'build/**', 'GPT-SoVITS/**'],
+    ignores: [
+      'node_modules/**',
+      'dist/**',
+      'release/**',
+      'build/**',
+      'GPT-SoVITS/**',
+      '.source-assets/**',
+      '.superpowers/**',
+      'coverage/**',
+    ],
   },
   js.configs.recommended,
   {

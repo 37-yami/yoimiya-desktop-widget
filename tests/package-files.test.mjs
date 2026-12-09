@@ -35,3 +35,24 @@ test('every local module and helper script reachable from main.js is shipped by 
   visit('main.js');
   assert.ok(visited.size > 5, `checked ${visited.size} modules`);
 });
+
+test('renderer pages, preload entry points and icon assets are present in the build list', () => {
+  const shipped = new Set(require('../package.json').build.files);
+  const assets = new Set([
+    'preload.js',
+    'settings-preload.js',
+    'app-icon.png',
+    'tray-icon.png',
+    'tray-icon-32.png',
+  ]);
+  for (const page of ['yoimiya-widget.html', 'settings.html']) {
+    assets.add(page);
+    for (const match of read(page).matchAll(/(?:src|href)=["']([^"']+)["']/g)) {
+      if (!/^(?:[a-z]+:|#|characters\/)/i.test(match[1])) assets.add(match[1]);
+    }
+  }
+  for (const asset of assets) {
+    assert.ok(shipped.has(asset), `${asset} is not included in build.files`);
+    assert.ok(fs.existsSync(new URL(`../${asset}`, import.meta.url)), `${asset} is missing`);
+  }
+});

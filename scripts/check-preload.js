@@ -42,6 +42,23 @@ const check = (ok, label, detail) => {
   if (!ok) failures.push(label);
 };
 
+if (process.argv.includes('--packaged')) {
+  const forbidden = [
+    '.env.local',
+    '.source-assets',
+    '.superpowers',
+    'GPT-SoVITS',
+    'yoimiya-voice.local.json',
+    'yoimiya-voice-runtime.local.json',
+    'yoimiya-voice-service.log',
+    'characters/yoimiya/source',
+    'docs',
+    'tests',
+  ];
+  const leaked = forbidden.filter((file) => fs.existsSync(path.join(ROOT, file)));
+  check(leaked.length === 0, '安装包不含本机配置、模型、实验文件或开发素材', leaked.join(', '));
+}
+
 app.disableHardwareAcceleration();
 
 app.whenReady().then(async () => {
@@ -186,22 +203,25 @@ app.whenReady().then(async () => {
     const voices = character?.voices || [];
     state.voiceCount = voices.length;
     state.voiceFailed = [];
-    await Promise.all(voices.map((file) => new Promise((done) => {
+    // Decode one file at a time to keep this check independent of concurrent
+    // decoder load from builds, installations and other application windows.
+    for (const file of voices) await new Promise((done) => {
       const audio = new Audio();
       const timer = setTimeout(() => finish(false), 8000);
       function finish(ok) {
         clearTimeout(timer);
+        const error = audio.error?.message || 'metadata timeout';
         audio.onloadedmetadata = audio.onerror = null;
         audio.removeAttribute('src');
         audio.load();
-        if (!ok) state.voiceFailed.push(file);
+        if (!ok) state.voiceFailed.push(file + ': ' + error);
         done();
       }
       audio.preload = 'metadata';
       audio.onloadedmetadata = () => finish(Number.isFinite(audio.duration) && audio.duration > 0);
       audio.onerror = () => finish(false);
       audio.src = new URL((api.characterDirName || 'characters/yoimiya') + '/voices/' + file, window.location.href).href;
-    })));
+    });
     state.spriteFailed = [];
     if (sprites) {
       await Promise.all(Object.entries(sprites).map(([pose, src]) => new Promise((done) => {
@@ -260,7 +280,6 @@ app.whenReady().then(async () => {
     'setVolume',
     'getEmotionSprites',
     'getSpriteMode',
-    'setSpriteMode',
     'onSpriteModeChanged',
     'onOpenChatPanel',
     'onCloseChatPanel',

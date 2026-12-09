@@ -3,7 +3,7 @@
  * ============================================================
  * 配置来源（优先级：环境变量 > .env.local > 内置默认）：
  *   DEEPSEEK_API_KEY   必填，缺失时视为未启用（回落本地台词表）
- *   DEEPSEEK_MODEL     默认 deepseek-flash（官方实测支持；deepseek-chat 已下线）
+ *   DEEPSEEK_MODEL     默认 deepseek-flash（可按服务端支持情况覆盖）
  *   DEEPSEEK_BASE_URL 默认 https://api.deepseek.com（中转站改这里）
  *
  * 优雅降级约定：chatComplete 任何异常都向调用方抛出，
@@ -59,7 +59,7 @@ function loadLlmConfig(env = process.env, envFile = path.join(__dirname, '.env.l
     // .env.local 不存在 = 未配置，正常
   }
   const apiKey = env.DEEPSEEK_API_KEY || fileEnv.DEEPSEEK_API_KEY || '';
-  // 默认 deepseek-flash：官方接口实测支持（deepseek-chat 已不存在，见 docs/poc/A3）
+  // 模型名称由所用服务决定，允许通过环境变量或本地配置覆盖。
   const model = env.DEEPSEEK_MODEL || fileEnv.DEEPSEEK_MODEL || 'deepseek-flash';
   const baseUrl = (
     env.DEEPSEEK_BASE_URL ||

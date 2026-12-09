@@ -5,6 +5,6 @@
     "checkJs": false,
     "resolveJsonModule": true
   },
-  "include": ["*.js", "scripts/**/*.mjs", "tests/**/*.mjs"],
-  "exclude": ["node_modules", "dist", "release"]
+  "include": ["*.js", "scripts/**/*.js", "scripts/**/*.mjs", "tests/**/*.mjs"],
+  "exclude": ["node_modules", "dist", "release", "GPT-SoVITS", ".source-assets", ".superpowers"]
 }

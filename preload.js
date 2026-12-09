@@ -6,7 +6,7 @@
  *   ② onToggleSound()  — 监听主进程的音效开关切换命令
  *   ③ onWindowHidden() — 窗口被隐藏通知
  *   ④ onWindowShown()  — 窗口被恢复通知
- *   ⑤ getSoundState()  — 查询初始音效状态
+ *   ⑤ getSettings()    — 查询初始音效、音量和偏好设置
  *   ⑥ dragWindow*()    — 窗口拖拽（start/move/end 三段式）
  *   ⑦ notifyMouse*()   — 鼠标穿透状态切换
  *
@@ -60,7 +60,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // ---- 查询初始状态（渲染进程主动调用） ----
-  getSoundState: () => ipcRenderer.invoke('get-sound-state'),
   getSettings: () => ipcRenderer.invoke('get-settings'),
   onPreferencesChanged: (callback) => {
     ipcRenderer.on('preferences-changed', (_event, preferences) => callback(preferences));
@@ -94,9 +93,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   setVolume: (value) => ipcRenderer.send('set-volume', value),
 
-  // ---- 形象切换（右键菜单 ↔ 渲染层共用主进程同一个入口） ----
+  // ---- 形象状态（右键菜单切换后由主进程通知渲染层） ----
   getSpriteMode: () => initialSpriteMode,
-  setSpriteMode: (mode) => ipcRenderer.invoke('set-sprite-mode', mode),
   onSpriteModeChanged: (callback) => {
     ipcRenderer.on('sprite-mode-changed', (_event, mode) => callback(mode));
   },

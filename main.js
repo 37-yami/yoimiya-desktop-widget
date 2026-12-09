@@ -316,7 +316,7 @@ async function runLlmReply(userText, request, onSentence = () => {}, history = [
 }
 
 // ============================================================
-// 🎨 托盘图标（16×16 橙色方块，匹配宵宫配色 #E8753A）
+// 🎨 托盘图标（透明角色图案，另提供 32×32 高 DPI 版本）
 // ============================================================
 const TRAY_ICON_PATH = path.join(__dirname, 'tray-icon.png');
 
@@ -516,8 +516,7 @@ function isFullscreenAppActive() {
  * 单轮全屏检测（提取为独立函数：轮询与事件钩子共用）。
  * 事件驱动增强：display-metrics-changed / 系统唤醒恢复 时立即触发，
  * 不必等下一个轮询周期。
- * （注：真正的 RegisterShellHookWindow 需要 Win32 原生模块，
- *   纯 JS 侧采用「低频轮询兜底 + 关键事件即时检查」折中，见 docs/poc/NOTES.md）
+ * 前台窗口边界由 fullscreen-monitor.ps1 采样推送，低频轮询作为兜底。
  */
 function checkFullscreenOnce() {
   if (!autoHideOnFullscreen) return;
@@ -941,11 +940,6 @@ app.on('before-quit', () => {
 // 📡 IPC 通信
 // ============================================================
 
-// 渲染进程查询当前音效状态（页面加载时同步）
-ipcMain.handle('get-sound-state', () => {
-  return soundEnabled;
-});
-
 // 渲染进程查询全部设置（音量等一次性下发）
 ipcMain.handle('get-settings', () => {
   return {
@@ -962,9 +956,6 @@ ipcMain.handle('get-settings', () => {
 ipcMain.on('set-volume', (_event, value) => {
   setSetting('volume', value);
 });
-
-// 渲染进程请求切换形象（与右键菜单走同一个 setSpriteMode 入口）
-ipcMain.handle('set-sprite-mode', (_event, mode) => setSpriteMode(mode));
 
 // ============================================================
 // 🤖 LLM 对话（P1-A3：DeepSeek JSON 三元组；A4：流式切句下发）

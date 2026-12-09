@@ -195,12 +195,11 @@
    * 音效状态 —— 由主进程右键菜单通过 IPC 控制
    *
    * 工作流程：
-   *   ① 页面加载 → 调用 electronAPI.getSoundState() 获取初始值
+   *   ① 页面加载 → 调用 electronAPI.getSettings() 获取初始值
    *   ② 用户在右键菜单切换 → 主进程发送 'sound-toggled' IPC 事件
    *   ③ 渲染进程收到事件 → 更新 isSoundEnabled
    *
-   * 浏览器兼容：如果不在 Electron 环境（无 electronAPI），
-   * isSoundEnabled 保持 false，音效永不播放。
+   * 没有可用的角色语音时，播放函数会直接返回。
    */
   let isSoundEnabled = true;
 

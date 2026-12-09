@@ -28,6 +28,15 @@ Thumbs.db
 
 # Python 缓存
 __pycache__/
+*.py[cod]
+
+# 自检、编辑器和工具缓存
+*.log
+*.tmp
+*.bak
+.cache/
+.eslintcache
+coverage/
 
 # GPT-SoVITS 本地语音服务（数 GB，仅本机使用）
 GPT-SoVITS/

@@ -7,7 +7,7 @@
 - 右键 → **和宵宫聊天** 可打开打字输入条，保留最近 30 分钟内最多 10 轮对话；麦克风入口目前为功能预告。
 - AI 回复逐句显示、逐句合成并顺序播放。公开语音包提供 **2 种组合**，完整包提供 **12 种组合**，均支持选择与独立试听；本地语音服务可按需自动启动并显示进度。
 - AI 形态更新为统一的圆润 Q 版透明形象；待机时以逐帧 WebP 循环眨眼和轻挥手，互动时切换五种情绪。右键 → **形象切换 → AI 形态** 查看。
-- 微调模型的下载准备、启动和接入步骤见 [GPT-SoVITS 语音指南](docs/gpt-sovits-setup.md)；Live2D 仍为独立实验页面。
+- 微调模型的下载准备、启动和接入步骤见 [GPT-SoVITS 语音指南](docs/gpt-sovits-setup.md)。
 
 下文介绍当前 `main` 分支的功能，已发布安装包的内容请以对应版本的 [更新日志](CHANGELOG.md) 为准。
 
@@ -92,14 +92,14 @@ yoimiya-desktop-widget/
 │   └── test-tts.mjs           ← 语音合成实测脚本
 ├── tests/                     ← node --test 单元测试
 ├── docs/art/                  ← 立绘素材的提示词与制作记录
-├── docs/poc/                  ← AI 对话 / 语音克隆的实验记录与 Live2D 实验页面
+├── docs/development.md        ← 开发约束、文件用途与清理说明
 ├── docs/voices/               ← 台词清单、语音使用指南与来源链接
 ├── .env.local                 ← AI 对话接口配置（可选，自行创建）
 ├── build/icon.ico / icon-source.png ← 应用图标与透明源图
 └── package.json
 ```
 
-> ⚠️ `node_modules/` 和 `dist/` 不在仓库中。前者通过 `npm install` 生成，后者通过 `npm run build:dir` 生成。
+> ⚠️ `node_modules/` 和 `dist/` 不在仓库中。前者通过 `npm ci` 生成，后者通过 `npm run build:dir` 生成。文件保留与清理规则见[开发说明](docs/development.md)。
 
 ---
 
@@ -234,8 +234,7 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 - 上例使用项目的默认连接配置；模型名称需与所用服务支持的名称一致。
 - `.env.local` 中的 `DEEPSEEK_*` 是沿用的配置项名称，连接其他兼容服务时也使用这三个配置项。
 - 验证命令：`node scripts/test-deepseek.mjs`
-- 本地部署 GPT-SoVITS 并接入挂件的步骤见 [docs/gpt-sovits-setup.md](docs/gpt-sovits-setup.md)；
-  更早的试验记录与 Live2D 说明见 `docs/poc/` 目录。
+- 本地部署 GPT-SoVITS 并接入挂件的步骤见 [docs/gpt-sovits-setup.md](docs/gpt-sovits-setup.md)。
 
 ### 打字和宵宫聊天
 

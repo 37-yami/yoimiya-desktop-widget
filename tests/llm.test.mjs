@@ -27,7 +27,9 @@ test('parseLlmJson 提取裸 JSON 并补齐默认 emotion/motion', () => {
 
 test('parseLlmJson 提取 ```json 代码块内的 JSON', () => {
   const { parseLlmJson } = require('../llm.js');
-  const r = parseLlmJson('好的！\n```json\n{"text":"一起去看烟花吧","emotion":"excited","motion":"jump"}\n```');
+  const r = parseLlmJson(
+    '好的！\n```json\n{"text":"一起去看烟花吧","emotion":"excited","motion":"jump"}\n```'
+  );
   assert.equal(r.text, '一起去看烟花吧');
   assert.equal(r.emotion, 'excited');
   assert.equal(r.motion, 'jump');
