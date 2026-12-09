@@ -73,6 +73,7 @@
       "yoimiya-transparent.gif",
       "tray-icon.png",
       "tray-icon-32.png",
+      "app-icon.png",
       "characters/**",
       "!characters/**/source/**"
     ],

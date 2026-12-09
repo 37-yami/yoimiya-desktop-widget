@@ -76,6 +76,7 @@ yoimiya-desktop-widget/
 │   ├── source/*.png           ← AI 形态的立绘原图与动画中间帧（不进安装包）
 │   └── voices/               ← 5 条基础 MP3；准备后 extra/ 下另有 18 条精选录音
 ├── tray-icon.png / -32.png    ← 托盘图标（16×16 + 32×32 高 DPI）
+├── app-icon.png               ← 设置页与窗口图标（256×256）
 ├── scripts/                   ← 构建 / 启动器 / 自检脚本
 │   ├── fetch_bwiki_voices.py   ← 按链接清单下载语音 / 从 WIKI 更新链接（Python 标准库）
 │   ├── prepare_widget_voices.py ← 把精选的 18 条录音加入本地挂件
@@ -93,7 +94,7 @@ yoimiya-desktop-widget/
 ├── docs/poc/                  ← AI 对话 / 语音克隆的实验记录与 Live2D 实验页面
 ├── docs/voices/               ← 台词清单、语音使用指南与来源链接
 ├── .env.local                 ← AI 对话接口配置（可选，自行创建）
-├── build/icon.ico             ← 应用图标
+├── build/icon.ico / icon-source.png ← 应用图标与透明源图
 └── package.json
 ```
 
@@ -314,7 +315,7 @@ npm.cmd run tts:prepare -- --archive "GPT-SoVITS/yoimiya_GPT-e120_v2ProPlus_R2.z
   情绪立绘集六张齐全且能切换；
 - 完整换角色：新建 `characters/<name>/` 目录（manifest + 素材 + voices），并修改 `config.js` 的 `CHARACTER_DIR` 指向新目录；清单里的图片路径相对项目根目录填写。
 
-> 如需同步更换应用图标：用 GIF 任一帧（建议选完整姿势帧）制作多尺寸 ico（16/32/48/64/128/256）覆盖 `build/icon.ico`，重新打包后 exe / 快捷方式即为新图标。
+> 托盘、设置页、窗口与应用图标统一使用 `build/icon-source.png` 的透明图案。更换为正方形 PNG 后，运行 `npx electron scripts/build-tray-icon.js`（Windows 若设置了 `ELECTRON_RUN_AS_NODE`，请先清除），即可生成所有 PNG 与七种尺寸的 `build/icon.ico`；重启挂件查看界面图标，重新打包后 exe / 快捷方式使用新图标。
 
 ---
 

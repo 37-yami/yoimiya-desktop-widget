@@ -194,7 +194,7 @@ function openSettings() {
     title: '宵宫 · 偏好设置',
     autoHideMenuBar: true,
     backgroundColor: '#fffaf3',
-    icon: path.join(__dirname, 'tray-icon-32.png'),
+    icon: path.join(__dirname, 'app-icon.png'),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -827,6 +827,7 @@ function createWindow() {
     // ---- 辅助属性 ----
     resizable: false,
     skipTaskbar: true,
+    icon: path.join(__dirname, 'app-icon.png'),
     hasShadow: false,
     backgroundColor: '#00000000',
 

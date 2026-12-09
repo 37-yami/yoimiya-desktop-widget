@@ -63,13 +63,9 @@ button:disabled {
 .brand-mark {
   width: 43px;
   height: 43px;
-  display: grid;
-  place-items: center;
-  border: 1px solid #e0c4a3;
-  border-radius: 13px;
-  background: #fff7e9;
-  color: var(--accent);
-  font-size: 32px;
+  display: block;
+  flex: none;
+  object-fit: contain;
 }
 .brand strong {
   display: block;
@@ -750,8 +746,7 @@ summary:focus-visible {
   }
   .brand-mark {
     width: 35px;
-    height: 38px;
-    font-size: 27px;
+    height: 35px;
   }
   .nav-item {
     gap: 8px;
@@ -813,8 +808,6 @@ summary:focus-visible {
   .brand-mark {
     height: 31px;
     width: 31px;
-    border-radius: 9px;
-    font-size: 25px;
   }
   .brand strong {
     font-size: 16px;
