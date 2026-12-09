@@ -67,6 +67,13 @@ jobs:
       - name: Packaged preload and asset check
         run: npm run test:packaged
 
+      - name: Build reference audio ZIP
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          $releaseVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          git archive --format=zip --output="dist/YoimiyaWidget-references-v$releaseVersion.zip" HEAD resources/voice-references
+          if ($LASTEXITCODE -ne 0) { throw 'Reference audio ZIP failed' }
+
       - name: Upload artifact
         if: startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@v4
@@ -75,6 +82,7 @@ jobs:
           path: |
             dist/YoimiyaWidget.exe
             dist/YoimiyaWidget-green-*.zip
+            dist/YoimiyaWidget-references-*.zip
           if-no-files-found: error
 
   release:
@@ -99,7 +107,7 @@ jobs:
       - name: Generate SHA256 checksum
         run: |
           cd dist
-          sha256sum YoimiyaWidget.exe YoimiyaWidget-green-*.zip > SHA256SUMS
+          sha256sum YoimiyaWidget.exe YoimiyaWidget-green-*.zip YoimiyaWidget-references-*.zip > SHA256SUMS
           cat SHA256SUMS
 
       - name: Extract release notes（CHANGELOG 的第一个小节）
@@ -113,4 +121,5 @@ jobs:
           files: |
             dist/YoimiyaWidget.exe
             dist/YoimiyaWidget-green-*.zip
+            dist/YoimiyaWidget-references-*.zip
             dist/SHA256SUMS

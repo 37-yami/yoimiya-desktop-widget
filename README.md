@@ -1,6 +1,6 @@
 # 🎆 宵宫桌面悬浮挂件 — Yoimiya Desktop Widget
 
-### 当前版本：v1.2.1
+### 当前版本：v2.0.0
 
 - 右键角色或托盘 → **偏好设置**，按「陪伴节奏 / AI 对话 / 回复声音」分组配置，调整接口、音色和免打扰时段；修改后有未保存提示。
 - 本地语音支持 **5 条基础台词 + 18 条精选扩展，共 23 条**；问候按时段出现，长录音会延长气泡显示。[查看台词与语音使用指南](docs/voices/README.md)。
@@ -168,12 +168,14 @@ npm install
 
 ### 免安装使用（普通用户推荐）
 
-从 [Releases](https://github.com/37-yami/yoimiya-desktop-widget/releases) 下载 `YoimiyaWidget-green-vX.Y.Z.zip`，**解压到任意文件夹**后，两种启动方式任选：
+从 [v2.0.0 发布页](https://github.com/37-yami/yoimiya-desktop-widget/releases/tag/v2.0.0) 下载 `YoimiyaWidget-green-v2.0.0.zip`，**解压到任意文件夹**后，两种启动方式任选：
 
 | 方式                 | 操作                                                                           |
 | -------------------- | ------------------------------------------------------------------------------ |
 | 直接启动             | 双击文件夹内的 `run-widget.cmd` → 挂件立即出现（相对路径，文件夹搬到哪都能用） |
 | 快捷方式启动（推荐） | 见下方说明                                                                     |
+
+发布页另附 `YoimiyaWidget.exe` 单文件便携版、`YoimiyaWidget-references-v2.0.0.zip` 五段参考录音包和 `SHA256SUMS` 校验文件。AI 角色语音仍需按[部署指南](docs/gpt-sovits-setup.md)准备运行环境与模型。
 
 ### 如何用快捷方式启动
 
