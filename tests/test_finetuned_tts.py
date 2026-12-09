@@ -54,7 +54,7 @@ class FinetunedTests(unittest.TestCase):
             self.assertEqual(bundled['activeReference'], 'R2-full')
             self.assertEqual(bundled['references'][-1]['durationSeconds'], 9.9)
             for item in bundled['references']:
-                self.assertTrue(Path(item['refAudioPath']).is_relative_to(root / 'GPT-SoVITS'))
+                self.assertTrue(Path(item['refAudioPath']).resolve().is_relative_to((root / 'GPT-SoVITS').resolve()))
                 self.assertEqual(Path(item['refAudioPath']).read_bytes(),
                                  (ROOT / 'resources/voice-references' / (item['id'] + '.wav')).read_bytes())
 
