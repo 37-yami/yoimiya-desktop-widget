@@ -359,6 +359,104 @@ test('all twelve local combinations can be selected and inaccessible callers can
   );
 });
 
+test('reference switching is authorized, preserves the model, and sends the paired WAV and text to previews', async () => {
+  const actual = require('../tts-profile');
+  const references = [
+    {
+      id: 'R2',
+      name: '原参考',
+      durationSeconds: 7.71,
+      refAudioPath: 'E:/R2.wav',
+      promptText: '原文字',
+    },
+    {
+      id: 'full',
+      name: '完整台词',
+      durationSeconds: 9.9,
+      refAudioPath: 'E:/full.wav',
+      promptText: '完整文字',
+    },
+  ];
+  const profile = {
+    name: 'v2ProPlus + GPT long',
+    activePreset: 'v2ProPlus:long',
+    variants: [],
+    activeReference: 'R2',
+    references,
+    ttsBaseUrl: 'http://127.0.0.1:9880',
+    ttsRefAudioPath: references[0].refAudioPath,
+    ttsPromptText: references[0].promptText,
+    ttsTimeoutSeconds: 120,
+  };
+  const synthesized = [];
+  let complete,
+    started = 0;
+  const h = mainHarness(
+    {},
+    {},
+    {
+      './tts-profile': {
+        ...actual,
+        loadVoiceProfile: () => profile,
+        saveActiveReference: (_directory, id) => {
+          const selected = references.find((r) => r.id === id);
+          if (!selected) throw new Error('参考音频不可用');
+          Object.assign(profile, {
+            activeReference: id,
+            referenceName: selected.name,
+            ttsRefAudioPath: selected.refAudioPath,
+            ttsPromptText: selected.promptText,
+          });
+        },
+      },
+      './tts-service': {
+        createVoiceService: () => ({
+          ensure: async () => {
+            started++;
+          },
+          report() {},
+          stop() {},
+          getState: () => ({ stage: 'idle' }),
+        }),
+      },
+      './tts': {
+        ttsLocal: async (_text, options) => {
+          synthesized.push(options);
+          return new Promise((resolve) => {
+            complete = () => resolve(Buffer.from('WAV'));
+          });
+        },
+      },
+    }
+  );
+  h.menu()
+    .find((item) => item.label?.includes('偏好设置'))
+    .click();
+  const event = { sender: h.windows[1].webContents };
+  const activate = h.handlers.get('activate-voice-reference');
+  assert.throws(() => activate({ sender: {} }, 'full'), /无权/);
+  assert.equal(activate(event, 'invalid').ok, false);
+  const result = activate(event, 'full');
+  assert.equal(result.ok, true);
+  assert.equal(profile.activePreset, 'v2ProPlus:long');
+  assert.equal(started, 0, 'reference changes do not reload weights or start Python');
+  assert.equal(result.preferences.voiceActiveReference, 'full');
+  assert.equal(result.preferences.ttsPromptText, '完整文字');
+  assert.equal(result.preferences.ttsUseLocalProfile, true);
+  assert.deepEqual(
+    result.preferences.voiceReferences.map((r) => r.durationSeconds),
+    [7.71, 9.9]
+  );
+  const preview = h.handlers.get('preview-tts')(event, { ttsUseLocalProfile: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(activate(event, 'R2').ok, false, 'reference cannot change during an active preview');
+  assert.equal(synthesized[0].refAudioPath, 'E:/full.wav');
+  assert.equal(synthesized[0].promptText, '完整文字');
+  complete();
+  assert.equal((await preview).ok, true);
+  assert.equal(activate(event, 'R2').ok, true);
+});
+
 test('chat turns carry the recent conversation and are remembered; pokes stay out of it', async () => {
   const requests = [];
   const h = mainHarness(

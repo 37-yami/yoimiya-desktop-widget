@@ -254,6 +254,13 @@
                 ></label>
                 <p id="voiceProfileStatus" class="profile-summary"></p>
                 <label for="voicePreset">模型组合<select id="voicePreset"></select></label>
+                <label for="voiceReference"
+                  >参考音频<select
+                    id="voiceReference"
+                    aria-describedby="voiceReferenceHint"
+                  ></select
+                ></label>
+                <p id="voiceReferenceHint" class="field-hint" aria-live="polite"></p>
                 <div class="voice-actions">
                   <button class="button button-primary" type="button" id="activateVoice">
                     <span aria-hidden="true">✦</span> 启动并加载所选组合</button

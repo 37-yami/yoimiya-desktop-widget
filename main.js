@@ -60,7 +60,12 @@ const {
 } = require('./preferences');
 const { coversDisplay, createFullscreenMonitor } = require('./fullscreen');
 const { createChatHistory } = require('./chat-history');
-const { loadVoiceProfile, applyVoiceProfile, saveActivePreset } = require('./tts-profile');
+const {
+  loadVoiceProfile,
+  applyVoiceProfile,
+  saveActivePreset,
+  saveActiveReference,
+} = require('./tts-profile');
 const { createVoiceService } = require('./tts-service');
 let voiceModelLoading = false;
 const voiceService = createVoiceService({
@@ -151,15 +156,23 @@ function loadRuntimeLlmConfig() {
 }
 
 function publicPreferences() {
+  const profile = localVoiceProfile();
   return {
     ...getPreferences(),
     llmBaseUrl: llmConfig.baseUrl,
     llmModel: llmConfig.model,
     apiKeyConfigured: llmConfig.enabled,
     aiSuspended: llmSuspended,
-    voiceProfileName: localVoiceProfile()?.name || '',
-    voicePresets: localVoiceProfile()?.variants.map(({ id, name }) => ({ id, name })) || [],
-    voiceActivePreset: localVoiceProfile()?.activePreset || '',
+    voiceProfileName: profile?.name || '',
+    voicePresets: profile?.variants.map(({ id, name }) => ({ id, name })) || [],
+    voiceActivePreset: profile?.activePreset || '',
+    voiceReferences:
+      profile?.references?.map(({ id, name, durationSeconds }) => ({
+        id,
+        name,
+        durationSeconds,
+      })) || [],
+    voiceActiveReference: profile?.activeReference || '',
     voiceServiceState: voiceService.getState(),
   };
 }
@@ -971,6 +984,23 @@ ipcMain.on('chat-panel-closed', (event) => {
 ipcMain.handle('get-preferences', (event) => {
   if (event.sender !== settingsWindow?.webContents) throw new Error('无权访问设置');
   return publicPreferences();
+});
+ipcMain.handle('activate-voice-reference', (event, id) => {
+  if (event.sender !== settingsWindow?.webContents) throw new Error('无权修改声音');
+  if (voiceModelLoading) return { ok: false, error: '声音正在加载或试听，请稍候再切换参考音频' };
+  try {
+    saveActiveReference(externalDirectory(), id);
+    cancelAiReply();
+    setSetting('ttsUseLocalProfile', true);
+    mainWindow?.webContents.send('preferences-changed', getPreferences());
+    voiceService.report(
+      'configured',
+      `参考音频已切换：${localVoiceProfile()?.referenceName || id}。下次合成使用所选参考，可以点击试听。`
+    );
+    return { ok: true, preferences: publicPreferences() };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
 });
 ipcMain.handle('activate-voice-preset', async (event, id) => {
   if (event.sender !== settingsWindow?.webContents) throw new Error('无权修改声音');

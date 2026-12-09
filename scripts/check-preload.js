@@ -58,6 +58,12 @@ app.whenReady().then(async () => {
     apiKeyConfigured: false,
     voiceProfileName: '宵宫 · 测试模型',
     voiceActivePreset: 'v2ProPlus:long',
+    voiceActiveReference: 'R2',
+    voiceReferences: [
+      { id: 'R2', name: 'R2 温暖聊天', durationSeconds: 7.71 },
+      { id: 'R2-full', name: 'R2 完整台词', durationSeconds: 9.9 },
+      { id: 'missing', name: '已移动的参考', durationSeconds: 4 },
+    ],
     voicePresets: ['v2ProPlus', 'v4', 'v4-r128', 'v5turbo'].flatMap((model) =>
       ['original', 'long', 'sched'].map((gpt) => ({
         id: model + ':' + gpt,
@@ -66,12 +72,26 @@ app.whenReady().then(async () => {
     ),
   };
   let selectedVoice = null;
+  let selectedReference = null;
   let previewRequested = false;
   ipcMain.handle('activate-voice-preset', (_event, id) => {
     if (id === 'v2ProPlus:original')
       return { ok: false, error: '测试启动失败：请检查语音服务日志' };
     selectedVoice = id;
-    return { ok: true, preferences: { ...testPreferences, voiceActivePreset: id } };
+    testPreferences.voiceActivePreset = id;
+    return { ok: true, preferences: testPreferences };
+  });
+  ipcMain.handle('activate-voice-reference', (_event, id) => {
+    if (id === 'missing') return { ok: false, error: '参考音频不可用，请检查文件' };
+    selectedReference = id;
+    Object.assign(testPreferences, {
+      voiceActiveReference: id,
+      ttsUseLocalProfile: true,
+      ttsRefAudioPath: `E:/${id}.wav`,
+      ttsPromptText: `${id} 对应的文字`,
+      voiceServiceState: { stage: 'configured', message: '参考已切换，可以试听' },
+    });
+    return { ok: true, preferences: testPreferences };
   });
   ipcMain.handle('preview-tts', () => {
     previewRequested = true;
@@ -356,6 +376,23 @@ app.whenReady().then(async () => {
     await waitFor(() => !document.getElementById('activateVoice').disabled);
     const voiceReady = document.getElementById('voiceStatus').dataset.stage === 'ready';
     const draftKept = document.getElementById('apiKey').value === 'unsaved-draft';
+    document.getElementById('voicePreset').value = 'v4:long';
+    document.getElementById('voiceReference').value = 'R2-full';
+    document.getElementById('voiceReference').dispatchEvent(new Event('change', { bubbles: true }));
+    const referenceInitialBusy = document.getElementById('voiceReference').disabled;
+    await waitFor(() => !document.getElementById('voiceReference').disabled);
+    const referenceSummaryWorks = document.getElementById('voiceProfileStatus').textContent.includes('9.90 秒')
+      && document.getElementById('voiceReference').selectedOptions[0].textContent.includes('R2 完整台词');
+    const referencePairWorks = document.getElementById('ttsRefAudioPath').value === 'E:/R2-full.wav'
+      && document.getElementById('ttsPromptText').value === 'R2-full 对应的文字';
+    const referenceDraftKept = document.getElementById('apiKey').value === 'unsaved-draft'
+      && document.getElementById('voicePreset').value === 'v4:long';
+    const modelLabelIndependent = !document.getElementById('voicePreset').textContent.includes('9.90');
+    document.getElementById('voiceReference').value = 'missing';
+    document.getElementById('voiceReference').dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(() => !document.getElementById('voiceReference').disabled);
+    const referenceErrorVisible = document.getElementById('voiceStatus').textContent.includes('参考音频不可用')
+      && document.getElementById('voiceReference').value === 'R2-full';
     document.getElementById('voicePreset').value = 'v2ProPlus:original';
     document.getElementById('activateVoice').click();
     await waitFor(() => !document.getElementById('activateVoice').disabled);
@@ -369,7 +406,9 @@ app.whenReady().then(async () => {
     document.getElementById('preferences').requestSubmit();
     await waitFor(() => document.getElementById('status').textContent.includes('已保存'));
     const savedBadge = document.getElementById('saveState').dataset.dirty === 'false';
-    return { model, tabsWork, keyboardTabsWork, dirtyMarked, savedBadge, keyRevealWorks, invalidFieldLocated, presetCount, draftKept, voiceInitialBusy, voiceReady, voiceErrorVisible, status: document.getElementById('status').textContent,
+    return { model, tabsWork, keyboardTabsWork, dirtyMarked, savedBadge, keyRevealWorks, invalidFieldLocated, presetCount, draftKept, voiceInitialBusy, voiceReady, voiceErrorVisible,
+      referenceInitialBusy, referenceSummaryWorks, referencePairWorks, referenceDraftKept, modelLabelIndependent, referenceErrorVisible,
+      status: document.getElementById('status').textContent,
       hasKey: document.getElementById('apiKey').value.length > 0, width: document.documentElement.scrollWidth };
   })()`);
   check(settingsInfo.model === 'example-model', '设置页加载和独立 preload 正常');
@@ -386,6 +425,18 @@ app.whenReady().then(async () => {
     '设置页可选择并加载全部 12 组组合'
   );
   check(settingsInfo.draftKept, '切换声音组合保留未保存的 AI Key 草稿');
+  check(
+    selectedReference === 'R2-full' &&
+      settingsInfo.referenceInitialBusy &&
+      settingsInfo.referenceSummaryWorks,
+    '参考音频可独立切换，名称与实测时长即时更新'
+  );
+  check(settingsInfo.referencePairWorks, '切换参考音频时同步使用对应路径与文字');
+  check(
+    settingsInfo.referenceDraftKept && settingsInfo.modelLabelIndependent,
+    '参考选择不覆盖模型选择或 Key 草稿，模型名称不绑定参考时长'
+  );
+  check(settingsInfo.referenceErrorVisible, '参考不可用时显示错误并恢复当前选择');
   check(previewRequested, '设置页试听按钮可调用独立语音接口');
   check(
     settingsInfo.voiceInitialBusy && settingsInfo.voiceReady,

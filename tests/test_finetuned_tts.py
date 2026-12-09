@@ -36,6 +36,9 @@ class FinetunedTests(unittest.TestCase):
             with patch.object(setup, 'check_runtime', return_value=runtime), patch('builtins.print'):
                 result = setup.prepare(archive, runtime, root=root)
             self.assertEqual([v['id'] for v in result['variants']], ['v2ProPlus:long', 'v2ProPlus:sched'])
+            self.assertEqual(result['activeReference'], 'R2')
+            self.assertEqual([r['id'] for r in result['references']], ['R2'])
+            self.assertEqual(result['references'][0]['durationSeconds'], 4)
             self.assertFalse((runtime / 'GPT_SoVITS/pretrained_models/gsv-v5-pretrained').exists())
             profile_before = (root / setup.PROFILE_NAME).read_bytes()
             with self.assertRaisesRegex(ValueError, 'not in this archive'):
@@ -62,7 +65,8 @@ class FinetunedTests(unittest.TestCase):
                     z.writestr(prefix + f'GPT_weights_v2ProPlus/yoimiya_{gpt}-e120.ckpt', b'fake GPT')
                 z.writestr(prefix + 'GPT_SoVITS/pretrained_models/s1v3.ckpt', b'original')
                 z.writestr(prefix + 'GPT_SoVITS/pretrained_models/gsv-v5-pretrained/vocoder.pth', b'vocoder')
-                z.writestr(prefix + 'ref_audio/R2_warm.wav', data.getvalue())
+                for key in setup.REFERENCES:
+                    z.writestr(prefix + f'ref_audio/{key}_sample.wav', data.getvalue())
                 z.writestr('../../outside.txt', b'never extract')
             with patch.object(setup, 'check_runtime', return_value=runtime), patch('builtins.print'):
                 profile = setup.prepare(archive, runtime, root=root)
@@ -76,7 +80,12 @@ class FinetunedTests(unittest.TestCase):
                 self.assertTrue(Path(variant['gptWeights']).is_file())
             self.assertFalse((root.parent / 'outside.txt').exists())
             self.assertTrue(Path(profile['ttsRefAudioPath']).is_file())
-            self.assertEqual(len(profile['sha256']), 8)
+            self.assertEqual(len(profile['sha256']), 11)
+            self.assertEqual([r['id'] for r in profile['references']], ['R0', 'R1', 'R2', 'R3'])
+            for reference in profile['references']:
+                self.assertTrue(Path(reference['refAudioPath']).is_file())
+                self.assertEqual(reference['promptText'], setup.REFERENCES[reference['id']][1])
+                self.assertEqual(reference['durationSeconds'], 4)
 
     def test_old_runtime_is_rejected_without_importing_models(self):
         with tempfile.TemporaryDirectory() as directory:

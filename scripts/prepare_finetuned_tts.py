@@ -110,8 +110,14 @@ def prepare(archive_path=DEFAULT_ARCHIVE, runtime=None, model='v2ProPlus', gpt='
                        for key in ('original', 'long', 'sched')}
         gpt_sources = {key: member for key, member in gpt_sources.items() if member in names}
         sovits_sources = {key: prefix + rel for key, rel in SOVITS.items() if prefix + rel in names}
-        ref_members = [name for name in names if name.startswith(prefix + f'ref_audio/{reference}_') and name.endswith('.wav')]
-        if len(ref_members) != 1 or gpt not in gpt_sources or model not in sovits_sources:
+        ref_sources = {}
+        for key in REFERENCES:
+            matches = [name for name in names if name.startswith(prefix + f'ref_audio/{key}_') and name.endswith('.wav')]
+            if len(matches) > 1:
+                raise ValueError(f'Ambiguous reference in archive: {key}')
+            if matches:
+                ref_sources[key] = matches[0]
+        if reference not in ref_sources or gpt not in gpt_sources or model not in sovits_sources:
             raise ValueError(f'Selected combination/reference is not in this archive. GPT: {list(gpt_sources)}, SoVITS: {list(sovits_sources)}; public package uses R2.')
         vocoder_member = prefix + 'GPT_SoVITS/pretrained_models/gsv-v5-pretrained/vocoder.pth'
         if 'v5turbo' in sovits_sources and vocoder_member not in names:
@@ -120,19 +126,28 @@ def prepare(archive_path=DEFAULT_ARCHIVE, runtime=None, model='v2ProPlus', gpt='
         python_path = Path(python_path or runtime / 'runtime/python.exe').resolve()
         if not python_path.is_file():
             raise ValueError(f'Python runtime missing: {python_path}')
-        # Validate the real WAV duration before changing the deployment profile.
+        # Import all valid available references, independently of the model combinations.
         import io
-        ref_bytes = archive.read(ref_members[0])
-        with wave.open(io.BytesIO(ref_bytes)) as audio:
-            seconds = audio.getnframes() / audio.getframerate()
-            if not 3 <= seconds <= 10 or audio.getnchannels() != 1:
-                raise ValueError('Reference must be a mono WAV between 3 and 10 seconds')
+        references = []
+        for key, member in ref_sources.items():
+            try:
+                with wave.open(io.BytesIO(archive.read(member))) as audio:
+                    seconds = audio.getnframes() / audio.getframerate()
+                    if not 3 <= seconds <= 10 or audio.getnchannels() != 1:
+                        raise ValueError('Reference must be a mono WAV between 3 and 10 seconds')
+            except (wave.Error, ValueError):
+                if key == reference:
+                    raise ValueError('Reference must be a mono PCM WAV between 3 and 10 seconds') from None
+                continue
+            references.append(dict(id=key, name=f'{key} {REFERENCES[key][0]}',
+                                   refAudioPath=str(dest / 'ref_audio' / f'{key}.wav'),
+                                   promptText=REFERENCES[key][1], durationSeconds=seconds))
         gpt_paths = {key: dest / Path(member).name for key, member in gpt_sources.items()}
         sovits_paths = {key: dest / Path(member).name for key, member in sovits_sources.items()}
         ref_path = dest / 'ref_audio' / f'{reference}.wav'
         members = [(gpt_sources[key], target) for key, target in gpt_paths.items()]
         members += [(sovits_sources[key], target) for key, target in sovits_paths.items()]
-        members.append((ref_members[0], ref_path))
+        members += [(ref_sources[item['id']], Path(item['refAudioPath'])) for item in references]
         digests = {str(target): copy_member(archive, member, target) for member, target in members}
         if 'v5turbo' in sovits_sources:
             vocoder = runtime / 'GPT_SoVITS/pretrained_models/gsv-v5-pretrained/vocoder.pth'
@@ -150,7 +165,8 @@ def prepare(archive_path=DEFAULT_ARCHIVE, runtime=None, model='v2ProPlus', gpt='
                    ttsBaseUrl='http://127.0.0.1:9880', ttsRefAudioPath=str(ref_path),
                    ttsPromptText=REFERENCES[reference][1], ttsTimeoutSeconds=120,
                    model=model, gpt=gpt, reference=reference, sha256=digests,
-                   activePreset=f'{model}:{gpt}', variants=variants, device=device)
+                   activePreset=f'{model}:{gpt}', variants=variants, device=device,
+                   activeReference=reference, references=references)
     atomic_json(root / PROFILE_NAME, profile)
     print(f'Prepared {len(variants)} combinations: {profile["name"]}\nProfile: {root / PROFILE_NAME}\nStart: scripts\\start-gpt-sovits.cmd')
     return profile

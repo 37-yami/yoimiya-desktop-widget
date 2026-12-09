@@ -2,6 +2,7 @@ const form = document.getElementById('preferences');
 const status = document.getElementById('status');
 const fields = [...form.querySelectorAll('input, textarea')];
 const voicePreset = document.getElementById('voicePreset');
+const voiceReference = document.getElementById('voiceReference');
 let previewAudio = null;
 let previewUrl = null;
 let voiceBusy = false;
@@ -70,6 +71,13 @@ document.getElementById('toggleApiKey').addEventListener('click', () => {
   button.setAttribute('aria-label', `${reveal ? '隐藏' : '显示'}新输入的 API Key`);
 });
 
+function setVoiceControls(busy) {
+  document.getElementById('activateVoice').disabled = busy || !voicePreset.options.length;
+  document.getElementById('previewVoice').disabled = busy;
+  voicePreset.disabled = busy;
+  voiceReference.disabled = busy || !voiceReference.options.length;
+}
+
 function showVoiceProgress(state) {
   const panel = document.getElementById('voiceStatus');
   const busy = ['checking', 'starting', 'connected', 'loading', 'warming'].includes(state?.stage);
@@ -77,10 +85,7 @@ function showVoiceProgress(state) {
   panel.dataset.stage = state?.stage || 'idle';
   panel.textContent = state?.message || '点击“启动并加载所选组合”自动启动语音服务。';
   panel.setAttribute('aria-busy', String(busy));
-  document.getElementById('activateVoice').disabled =
-    voiceBusy || busy || !voicePreset.options.length;
-  document.getElementById('previewVoice').disabled = voiceBusy || busy;
-  voicePreset.disabled = voiceBusy || busy;
+  setVoiceControls(voiceBusy || busy);
   if ((began || state?.stage === 'error') && !document.getElementById('panel-voice').hidden) {
     panel.scrollIntoView({ block: 'nearest' });
   }
@@ -100,7 +105,11 @@ const formValues = () =>
     ])
   );
 
-function showVoiceState(data) {
+const referenceLabel = (item) =>
+  `${item.name}${Number.isFinite(item.durationSeconds) ? ` · ${item.durationSeconds.toFixed(2)} 秒` : ''}`;
+
+function showVoiceState(data, preservePreset = false) {
+  const previousPreset = voicePreset.value;
   voicePreset.replaceChildren();
   for (const item of data.voicePresets || []) {
     const option = document.createElement('option');
@@ -109,10 +118,39 @@ function showVoiceState(data) {
     voicePreset.appendChild(option);
   }
   voicePreset.value = data.voiceActivePreset || '';
-  document.getElementById('activateVoice').disabled = !voicePreset.options.length;
+  if (preservePreset && [...voicePreset.options].some((option) => option.value === previousPreset))
+    voicePreset.value = previousPreset;
+  voiceReference.replaceChildren();
+  for (const item of data.voiceReferences || []) {
+    const option = document.createElement('option');
+    option.value = item.id;
+    option.textContent = referenceLabel(item);
+    voiceReference.appendChild(option);
+  }
+  voiceReference.value = data.voiceActiveReference || '';
+  const reference = data.voiceReferences?.find((item) => item.id === data.voiceActiveReference);
   document.getElementById('voiceProfileStatus').textContent = data.voiceProfileName
-    ? `已准备 ${data.voicePresets?.length || 0} 组：${data.voiceProfileName}。勾选本地配置时使用配套参考音频。`
+    ? `已准备 ${data.voicePresets?.length || 0} 组。当前模型：${data.voiceProfileName}${reference ? `；参考：${referenceLabel(reference)}` : ''}。`
     : '尚未准备本地微调配置，详见 GPT-SoVITS 部署指南。仍可手动填写服务和参考音频。';
+  document.getElementById('voiceReferenceHint').textContent = reference
+    ? '选择后立即保存并启用本地音色，下次合成使用所选参考及对应文字；模型组合保持不变。'
+    : '准备模型包后显示可用参考音频；也可在下方填写手动参考配置。';
+  setVoiceControls(voiceBusy);
+}
+
+function showVoiceFields(data) {
+  for (const id of [
+    'ttsUseLocalProfile',
+    'ttsBaseUrl',
+    'ttsRefAudioPath',
+    'ttsPromptText',
+    'ttsTimeoutSeconds',
+  ]) {
+    const field = document.getElementById(id);
+    if (field.type === 'checkbox') field.checked = data[id];
+    else field.value = data[id];
+  }
+  syncControls();
 }
 
 function showState(data) {
@@ -148,7 +186,7 @@ window.settingsAPI
   .get()
   .then((data) => {
     showState(data);
-    status.textContent = '更改后点击保存；模型加载会即时生效。';
+    status.textContent = '更改后点击保存；模型加载和参考音频选择即时生效。';
   })
   .catch(() => {
     status.textContent = '读取失败，请关闭后重试';
@@ -186,8 +224,33 @@ document.getElementById('retry').addEventListener('click', async () => {
   }
 });
 
+voiceReference.addEventListener('change', async () => {
+  voiceBusy = true;
+  stopPreview();
+  showVoiceProgress({ stage: 'checking', message: '正在切换参考音频…' });
+  try {
+    const result = await window.settingsAPI.activateReference(voiceReference.value);
+    if (!result.ok) throw new Error(result.error);
+    showVoiceState(result.preferences, true);
+    showVoiceFields(result.preferences);
+    showVoiceProgress(result.preferences.voiceServiceState);
+    status.textContent = `参考已切换：${voiceReference.selectedOptions[0]?.textContent}，可点击试听角色声音。`;
+  } catch (error) {
+    try {
+      showVoiceState(await window.settingsAPI.get(), true);
+    } catch (_) {
+      /* Keep the error visible. */
+    }
+    status.textContent = error.message;
+    showVoiceProgress({ stage: 'error', message: error.message });
+  } finally {
+    voiceBusy = false;
+    setVoiceControls(false);
+    document.getElementById('voiceStatus').setAttribute('aria-busy', 'false');
+  }
+});
+
 document.getElementById('activateVoice').addEventListener('click', async () => {
-  const button = document.getElementById('activateVoice');
   voiceBusy = true;
   stopPreview();
   showVoiceProgress({
@@ -199,17 +262,7 @@ document.getElementById('activateVoice').addEventListener('click', async () => {
     const result = await window.settingsAPI.activateVoice(voicePreset.value);
     if (!result.ok) throw new Error(result.error);
     showVoiceState(result.preferences);
-    for (const id of [
-      'ttsUseLocalProfile',
-      'ttsBaseUrl',
-      'ttsRefAudioPath',
-      'ttsPromptText',
-      'ttsTimeoutSeconds',
-    ]) {
-      const field = document.getElementById(id);
-      if (field.type === 'checkbox') field.checked = result.preferences[id];
-      else field.value = result.preferences[id];
-    }
+    showVoiceFields(result.preferences);
     status.textContent = '组合已加载，可以试听或回挂件聊天';
     showVoiceProgress({
       stage: 'ready',
@@ -220,9 +273,7 @@ document.getElementById('activateVoice').addEventListener('click', async () => {
     showVoiceProgress({ stage: 'error', message: error.message });
   } finally {
     voiceBusy = false;
-    button.disabled = !voicePreset.options.length;
-    document.getElementById('previewVoice').disabled = false;
-    voicePreset.disabled = false;
+    setVoiceControls(false);
     document.getElementById('voiceStatus').setAttribute('aria-busy', 'false');
   }
 });
@@ -236,7 +287,6 @@ function stopPreview() {
 
 window.addEventListener('beforeunload', stopPreview);
 document.getElementById('previewVoice').addEventListener('click', async () => {
-  const button = document.getElementById('previewVoice');
   voiceBusy = true;
   showVoiceProgress({ stage: 'checking', message: '正在准备角色声音，服务未启动时将自动启动…' });
   stopPreview();
@@ -259,9 +309,7 @@ document.getElementById('previewVoice').addEventListener('click', async () => {
     showVoiceProgress({ stage: 'error', message: error.message });
   } finally {
     voiceBusy = false;
-    button.disabled = false;
-    document.getElementById('activateVoice').disabled = !voicePreset.options.length;
-    voicePreset.disabled = false;
+    setVoiceControls(false);
     document.getElementById('voiceStatus').setAttribute('aria-busy', 'false');
   }
 });
