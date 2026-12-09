@@ -57,6 +57,7 @@
       "llm.js",
       "tts.js",
       "tts-profile.js",
+      "tts-service.js",
       "request.js",
       "widget.js",
       "fullscreen.js",

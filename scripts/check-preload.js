@@ -14,8 +14,17 @@ const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const PROJECT_ROOT = path.join(__dirname, '..');
+const checkData = path.join(PROJECT_ROOT, '.source-assets', 'preload-check', String(process.pid));
+fs.mkdirSync(checkData, { recursive: true });
+app.setPath('userData', checkData);
+app.setPath('sessionData', checkData);
+const packageDirIndex = process.argv.indexOf('--package-dir');
+const packageDir =
+  packageDirIndex >= 0
+    ? path.resolve(process.argv[packageDirIndex + 1])
+    : path.join(PROJECT_ROOT, 'dist', 'win-unpacked');
 const ROOT = process.argv.includes('--packaged')
-  ? path.join(PROJECT_ROOT, 'dist', 'win-unpacked', 'resources', 'app.asar')
+  ? path.join(packageDir, 'resources', 'app.asar')
   : PROJECT_ROOT;
 const { DEFAULT_PREFERENCES } = require(path.join(ROOT, 'preferences'));
 const { registerCharacterIpc, buildCharacterPack } = require(path.join(ROOT, 'character'));
@@ -59,6 +68,8 @@ app.whenReady().then(async () => {
   let selectedVoice = null;
   let previewRequested = false;
   ipcMain.handle('activate-voice-preset', (_event, id) => {
+    if (id === 'v2ProPlus:original')
+      return { ok: false, error: '测试启动失败：请检查语音服务日志' };
     selectedVoice = id;
     return { ok: true, preferences: { ...testPreferences, voiceActivePreset: id } };
   });
@@ -325,15 +336,23 @@ app.whenReady().then(async () => {
     document.getElementById('apiKey').value = 'unsaved-draft';
     document.getElementById('voicePreset').value = 'v5turbo:sched';
     document.getElementById('activateVoice').click();
+    const voiceInitialBusy = document.getElementById('voiceStatus').getAttribute('aria-busy') === 'true';
     await waitFor(() => !document.getElementById('activateVoice').disabled);
+    const voiceReady = document.getElementById('voiceStatus').dataset.stage === 'ready';
     const draftKept = document.getElementById('apiKey').value === 'unsaved-draft';
+    document.getElementById('voicePreset').value = 'v2ProPlus:original';
+    document.getElementById('activateVoice').click();
+    await waitFor(() => !document.getElementById('activateVoice').disabled);
+    const voiceErrorVisible = document.getElementById('voiceStatus').dataset.stage === 'error'
+      && document.getElementById('voiceStatus').textContent.includes('测试启动失败');
+    document.getElementById('voicePreset').value = 'v5turbo:sched';
     document.getElementById('apiKey').value = '';
     document.getElementById('previewVoice').click();
     await waitFor(() => !document.getElementById('previewVoice').disabled);
     document.getElementById('proactiveIdleMinutes').value = 12;
     document.getElementById('preferences').requestSubmit();
     await waitFor(() => document.getElementById('status').textContent.includes('已保存'));
-    return { model, presetCount, draftKept, status: document.getElementById('status').textContent,
+    return { model, presetCount, draftKept, voiceInitialBusy, voiceReady, voiceErrorVisible, status: document.getElementById('status').textContent,
       hasKey: document.getElementById('apiKey').value.length > 0, width: document.documentElement.scrollWidth };
   })()`);
   check(settingsInfo.model === 'example-model', '设置页加载和独立 preload 正常');
@@ -346,6 +365,11 @@ app.whenReady().then(async () => {
   );
   check(settingsInfo.draftKept, '切换声音组合保留未保存的 AI Key 草稿');
   check(previewRequested, '设置页试听按钮可调用独立语音接口');
+  check(
+    settingsInfo.voiceInitialBusy && settingsInfo.voiceReady,
+    '加载模型时立即显示进度，完成后显示就绪'
+  );
+  check(settingsInfo.voiceErrorVisible, '启动失败时在按钮旁持续显示具体错误');
   const qaDir = path.join(PROJECT_ROOT, '.source-assets');
   fs.mkdirSync(qaDir, { recursive: true });
   fs.writeFileSync(

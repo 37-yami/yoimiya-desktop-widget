@@ -5,4 +5,6 @@ contextBridge.exposeInMainWorld('settingsAPI', {
   retry: () => ipcRenderer.invoke('retry-ai'),
   activateVoice: (id) => ipcRenderer.invoke('activate-voice-preset', id),
   previewVoice: (values) => ipcRenderer.invoke('preview-tts', values),
+  onVoiceProgress: (callback) =>
+    ipcRenderer.on('voice-progress', (_event, state) => callback(state)),
 });

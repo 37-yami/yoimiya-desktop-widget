@@ -61,7 +61,15 @@ const {
 const { coversDisplay, createFullscreenMonitor } = require('./fullscreen');
 const { createChatHistory } = require('./chat-history');
 const { loadVoiceProfile, applyVoiceProfile, saveActivePreset } = require('./tts-profile');
+const { createVoiceService } = require('./tts-service');
 let voiceModelLoading = false;
+const voiceService = createVoiceService({
+  health: checkTtsHealth,
+  onProgress: (state) => {
+    if (settingsWindow && !settingsWindow.isDestroyed())
+      settingsWindow.webContents.send('voice-progress', state);
+  },
+});
 
 function externalDirectory() {
   return (
@@ -152,6 +160,7 @@ function publicPreferences() {
     voiceProfileName: localVoiceProfile()?.name || '',
     voicePresets: localVoiceProfile()?.variants.map(({ id, name }) => ({ id, name })) || [],
     voiceActivePreset: localVoiceProfile()?.activePreset || '',
+    voiceServiceState: voiceService.getState(),
   };
 }
 
@@ -899,6 +908,7 @@ app.on('window-all-closed', () => {
 
 // 确保应用最终能退出（同时销毁托盘，避免 Windows 托盘图标残留）
 app.on('before-quit', () => {
+  voiceService.stop();
   cancelAiReply();
   stopFullscreenPolling();
   stopInertia();
@@ -968,10 +978,17 @@ ipcMain.handle('activate-voice-preset', async (event, id) => {
   cancelAiReply();
   mainWindow?.webContents.send('preferences-changed', getPreferences());
   const previous = profile.variants.find((v) => v.id === profile.activePreset);
+  let weightsRequested = false;
   try {
-    if (!(await checkTtsHealth({ baseUrl: profile.ttsBaseUrl })))
-      throw new Error('请先启动本地语音服务');
+    await voiceService.ensure({
+      directory: externalDirectory(),
+      presetId: id,
+      baseUrl: profile.ttsBaseUrl,
+    });
+    voiceService.report('loading', `服务已连接，正在加载 ${selected.name}…`);
+    weightsRequested = true;
     await switchTtsWeights({ baseUrl: profile.ttsBaseUrl, ...selected });
+    voiceService.report('warming', '模型已载入，正在合成一句进行预热，请稍候…');
     await ttsLocal('你好，今天也一起开心地度过吧。', {
       baseUrl: profile.ttsBaseUrl,
       refAudioPath: profile.ttsRefAudioPath,
@@ -981,15 +998,17 @@ ipcMain.handle('activate-voice-preset', async (event, id) => {
     saveActivePreset(externalDirectory(), id);
     setSetting('ttsUseLocalProfile', true);
     mainWindow?.webContents.send('preferences-changed', getPreferences());
+    voiceService.report('ready', `已加载并预热：${selected.name}，可以试听或回挂件聊天。`);
     return { ok: true, preferences: publicPreferences() };
   } catch (error) {
-    if (previous) {
+    if (previous && weightsRequested) {
       try {
         await switchTtsWeights({ baseUrl: profile.ttsBaseUrl, ...previous });
       } catch (_) {
         /* The unchanged profile reloads the previous pair on service restart. */
       }
     }
+    voiceService.report('error', error.message);
     return { ok: false, error: error.message };
   } finally {
     voiceModelLoading = false;
@@ -1005,16 +1024,27 @@ ipcMain.handle('preview-tts', async (event, values) => {
     const voice = applyVoiceProfile(sanitizePreferences(values), localVoiceProfile());
     if (!voice.ttsRefAudioPath || !voice.ttsPromptText)
       throw new Error('请先准备微调配置或填写参考音频与文字');
-    if (!(await checkTtsHealth({ baseUrl: voice.ttsBaseUrl })))
-      throw new Error('请先启动本地语音服务');
+    const profile = localVoiceProfile();
+    if (voice.ttsUseLocalProfile && profile) {
+      await voiceService.ensure({
+        directory: externalDirectory(),
+        presetId: profile.activePreset,
+        baseUrl: profile.ttsBaseUrl,
+      });
+    } else if (!(await checkTtsHealth({ baseUrl: voice.ttsBaseUrl }))) {
+      throw new Error('手动配置的语音服务未连接，请先启动该服务或启用本地微调配置');
+    }
+    voiceService.report('warming', '正在生成角色声音试听，首次合成需要预热…');
     const audio = await ttsLocal('你好，我是宵宫。准备好一起看看今天有什么有趣的事了吗？', {
       baseUrl: voice.ttsBaseUrl,
       refAudioPath: voice.ttsRefAudioPath,
       promptText: voice.ttsPromptText,
       timeoutMs: voice.ttsTimeoutSeconds * 1000,
     });
+    voiceService.report('ready', '角色声音合成成功，正在播放试听。');
     return { ok: true, audio };
   } catch (error) {
+    voiceService.report('error', error.message);
     return { ok: false, error: error.message };
   } finally {
     voiceModelLoading = false;
@@ -1084,9 +1114,19 @@ ipcMain.handle('llm-chat', async (event, userText, requestId, options = {}) => {
       mainWindow &&
       !mainWindow.isDestroyed(),
     canSpeak: () => soundEnabled,
-    health: configured
-      ? checkTtsHealth({ baseUrl: preferences.ttsBaseUrl }).catch(() => false)
-      : Promise.resolve(false),
+    health:
+      configured && soundEnabled
+        ? (preferences.ttsUseLocalProfile && localVoiceProfile()
+            ? voiceService
+                .ensure({
+                  directory: externalDirectory(),
+                  presetId: localVoiceProfile().activePreset,
+                  baseUrl: preferences.ttsBaseUrl,
+                })
+                .then(() => true)
+            : checkTtsHealth({ baseUrl: preferences.ttsBaseUrl })
+          ).catch(() => false)
+        : Promise.resolve(false),
     synthesize: (text) =>
       ttsLocal(text, {
         baseUrl: preferences.ttsBaseUrl,

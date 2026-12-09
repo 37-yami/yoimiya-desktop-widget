@@ -226,6 +226,7 @@ const rawReply = (n) => `{"text":"回复${n}","emotion":"happy","motion":"idle"}
 test('typed weather question synthesizes DeepSeek answer sentences, rather than the question or prerecorded lines', async () => {
   const answer = '你在哪座城市呀？告诉我城市，我再帮你看看。';
   const synthesized = [];
+  let autoStarts = 0;
   const wav = Buffer.from('fake decoded WAV from the isolated TTS stub');
   const profile = {
     name: 'test voice',
@@ -250,7 +251,7 @@ test('typed weather question synthesizes DeepSeek answer sentences, rather than 
     {
       './tts-profile': { ...actualProfile, loadVoiceProfile: () => profile },
       './tts': {
-        checkTtsHealth: async () => true,
+        checkTtsHealth: async () => false,
         ttsLocal: async (text, opts) => {
           assert.equal(opts.refAudioPath, profile.ttsRefAudioPath);
           assert.equal(opts.promptText, profile.ttsPromptText);
@@ -258,6 +259,16 @@ test('typed weather question synthesizes DeepSeek answer sentences, rather than 
           synthesized.push(text);
           return wav;
         },
+      },
+      './tts-service': {
+        createVoiceService: () => ({
+          ensure: async () => {
+            autoStarts++;
+          },
+          report() {},
+          stop() {},
+          getState: () => ({ stage: 'idle' }),
+        }),
       },
     }
   );
@@ -267,6 +278,7 @@ test('typed weather question synthesizes DeepSeek answer sentences, rather than 
   });
   for (let i = 0; i < 5; i++) await new Promise(setImmediate);
   assert.equal(result.ok, true);
+  assert.equal(autoStarts, 1, 'a typed reply can start the prepared local service on demand');
   assert.equal(synthesized.join(''), answer);
   const audioEvents = h.sent.filter(([channel]) => channel === 'tts-audio').map(([, data]) => data);
   assert.equal(audioEvents.map((e) => e.text).join(''), answer);
@@ -293,6 +305,7 @@ test('all twelve local combinations can be selected and inaccessible callers can
     ttsTimeoutSeconds: 120,
   };
   const loaded = [];
+  const starts = [];
   const h = mainHarness(
     {},
     {},
@@ -305,11 +318,21 @@ test('all twelve local combinations can be selected and inaccessible callers can
         },
       },
       './tts': {
-        checkTtsHealth: async () => true,
+        checkTtsHealth: async () => false,
         ttsLocal: async () => Buffer.from('WAV'),
         switchTtsWeights: async (opts) => {
           loaded.push([opts.gptWeights, opts.sovitsWeights]);
         },
+      },
+      './tts-service': {
+        createVoiceService: () => ({
+          ensure: async (options) => {
+            starts.push(options.presetId);
+          },
+          report() {},
+          stop() {},
+          getState: () => ({ stage: 'idle' }),
+        }),
       },
     }
   );
@@ -329,6 +352,11 @@ test('all twelve local combinations can be selected and inaccessible callers can
     assert.equal(result.preferences.voicePresets.length, 12);
   }
   assert.equal(loaded.length, 12);
+  assert.deepEqual(
+    starts,
+    variants.map((v) => v.id),
+    'each selection can prepare its local service before loading weights'
+  );
 });
 
 test('chat turns carry the recent conversation and are remembered; pokes stay out of it', async () => {

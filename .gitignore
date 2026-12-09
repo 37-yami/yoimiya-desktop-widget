@@ -45,3 +45,5 @@ characters/yoimiya/voices/extra/
 
 # 本机微调语音部署配置（绝对路径由准备脚本生成）
 yoimiya-voice.local.json
+yoimiya-voice-runtime.local.json
+yoimiya-voice-service.log

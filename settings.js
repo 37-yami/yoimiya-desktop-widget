@@ -4,6 +4,21 @@ const fields = [...form.querySelectorAll('input')];
 const voicePreset = document.getElementById('voicePreset');
 let previewAudio = null;
 let previewUrl = null;
+let voiceBusy = false;
+
+function showVoiceProgress(state) {
+  const panel = document.getElementById('voiceStatus');
+  const busy = ['checking', 'starting', 'connected', 'loading', 'warming'].includes(state?.stage);
+  panel.dataset.stage = state?.stage || 'idle';
+  panel.textContent = state?.message || '点击“启动并加载所选组合”自动启动语音服务。';
+  panel.setAttribute('aria-busy', String(busy));
+  document.getElementById('activateVoice').disabled =
+    voiceBusy || busy || !voicePreset.options.length;
+  document.getElementById('previewVoice').disabled = voiceBusy || busy;
+  voicePreset.disabled = voiceBusy || busy;
+}
+
+window.settingsAPI.onVoiceProgress?.(showVoiceProgress);
 
 const formValues = () =>
   Object.fromEntries(
@@ -43,6 +58,7 @@ function showState(data) {
   }
   showConnectionStatus(data);
   showVoiceState(data);
+  showVoiceProgress(data.voiceServiceState);
 }
 
 function showConnectionStatus(data) {
@@ -85,7 +101,12 @@ document.getElementById('retry').addEventListener('click', async () => {
 
 document.getElementById('activateVoice').addEventListener('click', async () => {
   const button = document.getElementById('activateVoice');
-  button.disabled = true;
+  voiceBusy = true;
+  stopPreview();
+  showVoiceProgress({
+    stage: 'checking',
+    message: '正在检查连接；服务未启动时将自动启动，请稍候…',
+  });
   status.textContent = '正在加载并预热所选模型，请稍候…';
   try {
     const result = await window.settingsAPI.activateVoice(voicePreset.value);
@@ -103,10 +124,19 @@ document.getElementById('activateVoice').addEventListener('click', async () => {
       else field.value = result.preferences[id];
     }
     status.textContent = '组合已加载，可以试听或回挂件聊天';
+    showVoiceProgress({
+      stage: 'ready',
+      message: `已加载并预热：${voicePreset.selectedOptions[0]?.textContent || voicePreset.value}。可以试听或回挂件聊天。`,
+    });
   } catch (error) {
     status.textContent = error.message;
+    showVoiceProgress({ stage: 'error', message: error.message });
   } finally {
+    voiceBusy = false;
     button.disabled = !voicePreset.options.length;
+    document.getElementById('previewVoice').disabled = false;
+    voicePreset.disabled = false;
+    document.getElementById('voiceStatus').setAttribute('aria-busy', 'false');
   }
 });
 
@@ -120,7 +150,8 @@ function stopPreview() {
 window.addEventListener('beforeunload', stopPreview);
 document.getElementById('previewVoice').addEventListener('click', async () => {
   const button = document.getElementById('previewVoice');
-  button.disabled = true;
+  voiceBusy = true;
+  showVoiceProgress({ stage: 'checking', message: '正在准备角色声音，服务未启动时将自动启动…' });
   stopPreview();
   status.textContent = '正在合成试听，首次调用需要预热…';
   try {
@@ -134,10 +165,16 @@ document.getElementById('previewVoice').addEventListener('click', async () => {
     previewAudio.addEventListener('error', stopPreview, { once: true });
     await previewAudio.play();
     status.textContent = '正在播放 GPT-SoVITS 合成的角色声音';
+    showVoiceProgress({ stage: 'ready', message: '角色声音合成成功，正在播放试听。' });
   } catch (error) {
     stopPreview();
     status.textContent = error.message;
+    showVoiceProgress({ stage: 'error', message: error.message });
   } finally {
+    voiceBusy = false;
     button.disabled = false;
+    document.getElementById('activateVoice').disabled = !voicePreset.options.length;
+    voicePreset.disabled = false;
+    document.getElementById('voiceStatus').setAttribute('aria-busy', 'false');
   }
 });

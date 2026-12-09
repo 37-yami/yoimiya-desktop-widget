@@ -12,6 +12,7 @@
     label{display:block;margin:10px 0}.row{display:flex;gap:20px}.row>label{flex:1}input:not([type=checkbox]){width:100%;padding:9px;border:1px solid #dec8b5;border-radius:7px;background:white;color:inherit}
     input[type=checkbox]{accent-color:#d97642;margin-right:7px}small{display:block;color:#8e7c71;line-height:1.6}
     button{border:0;border-radius:9px;padding:11px 20px;cursor:pointer;background:#e17d46;color:#fff;font:inherit;font-weight:bold}button.secondary{background:#f1e4d6;color:#765445}
+    button:disabled{opacity:.6;cursor:wait}.voice-status{margin:12px 0;padding:12px;border:1px solid #ead9c7;border-radius:9px;background:#fff7ec;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}.voice-status[data-stage=error]{color:#a72f2f;background:#fff0ee;border-color:#e7b6ae}.voice-status[data-stage=ready]{color:#276340;background:#eff8ef;border-color:#b9d8bb}.voice-status[aria-busy=true]::before{content:'◌ ';display:inline-block;animation:voice-spin 1.2s linear infinite}@keyframes voice-spin{to{transform:rotate(360deg)}}
     footer{position:sticky;bottom:0;background:#fff9f0;padding:15px 0;display:flex;align-items:center;gap:12px}#status{flex:1;font-size:12px;color:#846455}input:focus{outline:2px solid #efad76}
   </style>
 </head>
@@ -37,9 +38,10 @@
       <label><input type="checkbox" id="ttsUseLocalProfile">使用本地宵宫微调配置</label>
       <small id="voiceProfileStatus"></small>
       <label>模型组合（3 种 GPT × 4 种 SoVITS）<select id="voicePreset" style="width:100%;padding:9px"></select></label>
-      <button class="secondary" type="button" id="activateVoice">加载所选组合</button>
+      <button class="secondary" type="button" id="activateVoice">启动并加载所选组合</button>
       <button class="secondary" type="button" id="previewVoice">试听角色声音</button>
-      <small>加载会暂停当前回复，完成预热后生效；首次加载可能需要一两分钟。试听不调用 DeepSeek。</small>
+      <div id="voiceStatus" class="voice-status" role="status" aria-live="polite" aria-busy="false">正在读取语音服务状态…</div>
+      <small>服务未启动时会自动启动；首次启动可能需要 1–3 分钟，进度显示在上方。加载会暂停当前回复；试听不调用 DeepSeek。</small>
       <label><input type="checkbox" id="systemVoiceEnabled">语音服务不可用时，使用系统中文声音朗读回复</label>
       <small>系统声音朗读与回复一致的文字；它不是角色克隆音色。角色原声台词仍保留。</small>
       <label>GPT-SoVITS 服务地址<input id="ttsBaseUrl" type="url" required></label>
