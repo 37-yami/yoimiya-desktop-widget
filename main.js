@@ -161,7 +161,7 @@ function getPreferences() {
     ),
     localVoiceProfile()
   );
-  return { ...result, focusing: timer.current()?.kind === 'focus' };
+  return { ...result, focusing: timer.current()?.kind === 'focus' && !timer.current().paused };
 }
 
 function loadRuntimeLlmConfig() {
@@ -198,6 +198,7 @@ function publicPreferences() {
     llmBaseUrl: llmConfig.baseUrl,
     llmModel: llmConfig.model,
     autoStart: loginEnabled(app, login),
+    activeTimer: timer.current(),
     keySource: llmConfig.keySource,
     apiKeyConfigured: llmConfig.enabled,
     aiSuspended: llmSuspended,
@@ -302,15 +303,18 @@ const timer = createTimer(
   (active) => {
     if (mainWindow && !mainWindow.isDestroyed())
       mainWindow.webContents.send('preferences-changed', getPreferences());
+    settingsWindow?.webContents.send('timer-changed', active);
     tray?.setToolTip(
-      active
-        ? '计时结束于 ' + new Date(active.until).toLocaleTimeString()
-        : '宵宫桌面挂件 — 点击恢复显示'
+      active?.paused
+        ? '计时已暂停 · 右键继续'
+        : active
+          ? '计时结束于 ' + new Date(active.until).toLocaleTimeString()
+          : '宵宫桌面挂件 — 点击恢复显示'
     );
   },
   ({ kind }) => {
     const message = {
-      focus: '专注结束，休息 5 分钟吧。',
+      focus: '专注结束，休息时间还剩 ' + Math.ceil(timer.remainingMs() / 60000) + ' 分钟。',
       rest: '休息结束了。',
       reminder: '你设置的提醒到时间了。',
     }[kind];
@@ -549,7 +553,7 @@ function buildContextMenu() {
         mainWindow?.webContents.send('ai-chat-toggled', aiChatEnabled);
       },
     },
-    timerItems(timer),
+    timerItems(timer, getPreferences()),
     ...devMenuItems(),
     {
       label: '❌ 关闭挂件',
@@ -740,29 +744,33 @@ function createTray() {
     });
 
     // 托盘右键菜单（精简版）
-    const trayMenu = Menu.buildFromTemplate([
-      {
-        label: '👁️ 显示窗口',
-        click: () => showWindowFromTray(),
-      },
-      {
-        label: '📍 回到默认位置（右下角）',
-        click: () => {
-          showWindowFromTray();
-          resetWidgetPosition();
+    tray.on('right-click', () => {
+      const trayMenu = Menu.buildFromTemplate([
+        timerItems(timer, getPreferences()),
+        { type: 'separator' },
+        {
+          label: '👁️ 显示窗口',
+          click: () => showWindowFromTray(),
         },
-      },
-      { type: 'separator' },
-      {
-        label: '⚙️ 偏好设置',
-        click: openSettings,
-      },
-      {
-        label: '❌ 关闭挂件',
-        click: () => app.quit(),
-      },
-    ]);
-    tray.setContextMenu(trayMenu);
+        {
+          label: '📍 回到默认位置（右下角）',
+          click: () => {
+            showWindowFromTray();
+            resetWidgetPosition();
+          },
+        },
+        { type: 'separator' },
+        {
+          label: '⚙️ 偏好设置',
+          click: openSettings,
+        },
+        {
+          label: '❌ 关闭挂件',
+          click: () => app.quit(),
+        },
+      ]);
+      tray.popUpContextMenu(trayMenu);
+    });
   } catch (err) {
     console.warn('⚠️ 创建系统托盘失败:', err.message);
     tray = null;
@@ -971,6 +979,7 @@ if (!gotTheLock) {
     llmConfig = loadRuntimeLlmConfig();
     createWindow();
     createTray();
+    powerMonitor.on('resume', timer.tick);
     startFullscreenPolling(); // 默认开启全屏检测
     startProactiveScheduler(); // P1-D：系统空闲主动搭话
 
@@ -992,6 +1001,7 @@ app.on('window-all-closed', () => {
 
 // 确保应用最终能退出（同时销毁托盘，避免 Windows 托盘图标残留）
 app.on('will-quit', () => {
+  powerMonitor.removeListener('resume', timer.tick);
   timer.stop();
   voiceService.stop();
   cancelAiReply();
@@ -1041,15 +1051,34 @@ function fromWidgetWindow(sender) {
 ipcMain.on('chat-panel-closed', (event) => {
   if (fromWidgetWindow(event.sender)) chatPanelOpen = false;
 });
+ipcMain.handle('timer-control', (event, action, options = {}) => {
+  if (!settingsWindow || event.sender !== settingsWindow.webContents)
+    throw new Error('无权操作计时');
+  switch (action) {
+    case 'start':
+      timer.start('focus', options.focusMinutes, options.restMinutes);
+      break;
+    case 'pause':
+      timer.pause();
+      break;
+    case 'resume':
+      timer.resume();
+      break;
+    case 'stop':
+      timer.stop();
+      break;
+    default:
+      throw new Error('未知计时操作');
+  }
+  return timer.current();
+});
 ipcMain.handle('recent-chat', (event, clear) => {
   if (event.sender !== settingsWindow?.webContents) throw new Error('无权访问聊天记录');
   if (clear === true) clearHistory();
-  return chatHistory
-    .forRequest()
-    .map(({ role, content }) => ({
-      role,
-      content: role === 'assistant' ? parseLlmJson(content)?.text || '' : content,
-    }));
+  return chatHistory.forRequest().map(({ role, content }) => ({
+    role,
+    content: role === 'assistant' ? parseLlmJson(content)?.text || '' : content,
+  }));
 });
 ipcMain.handle('get-preferences', (event) => {
   if (event.sender !== settingsWindow?.webContents) throw new Error('无权访问设置');

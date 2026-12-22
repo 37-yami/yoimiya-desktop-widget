@@ -1,5 +1,7 @@
 const DEFAULT_PREFERENCES = Object.freeze({
   widgetScale: 100,
+  focusMinutes: 25,
+  restMinutes: 5,
   proactiveEnabled: true,
   proactiveIdleMinutes: 15,
   proactiveCooldownMinutes: 20,

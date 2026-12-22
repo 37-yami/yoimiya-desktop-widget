@@ -70,7 +70,13 @@ function mainHarness(overrides = {}, llm = {}, modules = {}) {
       return { x: this.position[0], y: this.position[1], width: 240, height: 350 };
     }
   }
+  let testTray;
   class Tray extends EventEmitter {
+    constructor() {
+      super();
+      testTray = this;
+    }
+    popUpContextMenu() {}
     setToolTip() {}
     setContextMenu() {}
   }
@@ -137,6 +143,10 @@ function mainHarness(overrides = {}, llm = {}, modules = {}) {
   vm.runInNewContext(fs.readFileSync(new URL('../main.js', import.meta.url), 'utf8'), context);
   ready();
   return {
+    trayMenu() {
+      testTray.emit('right-click');
+      return menu;
+    },
     window: windows[0],
     windows,
     handlers,
@@ -696,4 +706,51 @@ test('resizing preserves the bottom-right anchor and changes the window zoom', (
   assert.equal(h.window.bounds.height, 525);
   assert.equal(h.window.bounds.x + 360, before.x + 240);
   assert.equal(h.window.bounds.y + 525, before.y + 350);
+});
+
+test('settings timer controls use draft durations without saving and notify the widget', () => {
+  const h = mainHarness();
+  const settings = saveAiSettings(h);
+  const control = h.handlers.get('timer-control');
+  const read = h.handlers.get('get-preferences');
+  assert.throws(() => control({ sender: h.window.webContents }, 'start'), /无权/);
+  assert.throws(() => control(settings, 'start', { focusMinutes: 0, restMinutes: 5 }));
+  try {
+    const active = control(settings, 'start', { focusMinutes: 10, restMinutes: 2 });
+    assert.equal(active.restMinutes, 2);
+    assert.equal(read(settings).focusMinutes, 25);
+    assert.equal(read(settings).focusing, true);
+    assert.equal(control(settings, 'pause').paused, true);
+    assert.equal(read(settings).focusing, false);
+    assert.equal(control(settings, 'resume').paused, false);
+    assert.equal(read(settings).focusing, true);
+    assert.ok(h.sent.some(([name, state]) => name === 'timer-changed' && state?.paused));
+  } finally {
+    control(settings, 'stop');
+  }
+  assert.equal(read(settings).activeTimer, null);
+});
+
+test('tray and widget menus share timer state and use saved intervals', () => {
+  const h = mainHarness();
+  const event = saveAiSettings(h);
+  const prefs = h.handlers.get('get-preferences')(event);
+  const saved = h.handlers.get('save-preferences')(event, {
+    ...prefs,
+    focusMinutes: 40,
+    restMinutes: 8,
+  });
+  assert.equal(saved.ok, true);
+  const start = h.trayMenu()[0].submenu[0];
+  assert.match(start.label, /40 分钟.*8 分钟/);
+  try {
+    start.click();
+    const running = h.menu().find((item) => item.label?.includes('剩余'));
+    running.submenu[0].click();
+    assert.match(h.trayMenu()[0].label, /已暂停/);
+    h.trayMenu()[0].submenu[1].click();
+    assert.equal(h.handlers.get('get-preferences')(event).activeTimer, null);
+  } finally {
+    h.handlers.get('timer-control')(event, 'stop');
+  }
 });

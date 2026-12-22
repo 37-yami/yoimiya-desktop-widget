@@ -115,6 +115,17 @@ app.whenReady().then(async () => {
     return { ok: true, audio: wav };
   });
   ipcMain.handle('get-preferences', () => testPreferences);
+  const timerActions = [];
+  ipcMain.handle('timer-control', (_event, action, values) => {
+    timerActions.push(action);
+    if (action === 'stop') return null;
+    return {
+      kind: 'focus',
+      paused: action === 'pause',
+      remaining: 65000,
+      until: Date.now() + values.focusMinutes * 60000,
+    };
+  });
   let settingsSaved = false;
   ipcMain.handle('save-preferences', (_event, values) => {
     settingsSaved = values.proactiveIdleMinutes === 12;
@@ -372,6 +383,24 @@ app.whenReady().then(async () => {
     };
     await waitFor(() => document.getElementById('llmModel').value === 'example-model');
     const model = document.getElementById('llmModel').value;
+    const focus=document.getElementById('focusMinutes');
+    const timerButton=document.getElementById('timerAction');
+    const discard=document.getElementById('discardSettings');
+    focus.value='33';
+    focus.dispatchEvent(new Event('input'));
+    const changed=!discard.hidden && document.getElementById('timerClock').textContent==='33:00';
+    focus.value='25';
+    focus.dispatchEvent(new Event('input'));
+    const reverted=changed && discard.hidden;
+    timerButton.click();
+    await waitFor(()=>timerButton.textContent==='暂停');
+    timerButton.click();
+    await waitFor(()=>timerButton.textContent==='继续');
+    const paused=document.getElementById('timerClock').textContent==='01:05';
+    timerButton.click();
+    await waitFor(()=>timerButton.textContent==='暂停');
+    document.getElementById('timerStop').click();
+    await waitFor(()=>timerButton.textContent==='开始专注');
     document.getElementById('tab-companion').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
     const keyboardTabsWork = document.activeElement.id === 'tab-voice' && !document.getElementById('panel-voice').hidden;
     document.getElementById('tab-ai').click();
@@ -425,11 +454,17 @@ app.whenReady().then(async () => {
     document.getElementById('preferences').requestSubmit();
     await waitFor(() => document.getElementById('status').textContent.includes('已保存'));
     const savedBadge = document.getElementById('saveState').dataset.dirty === 'false';
-    return { model, tabsWork, keyboardTabsWork, dirtyMarked, savedBadge, keyRevealWorks, invalidFieldLocated, presetCount, draftKept, voiceInitialBusy, voiceReady, voiceErrorVisible,
+    return { model, reverted, paused, tabsWork, keyboardTabsWork, dirtyMarked, savedBadge, keyRevealWorks, invalidFieldLocated, presetCount, draftKept, voiceInitialBusy, voiceReady, voiceErrorVisible,
       referenceInitialBusy, referenceSummaryWorks, referencePairWorks, referenceDraftKept, modelLabelIndependent, referenceErrorVisible,
       status: document.getElementById('status').textContent,
       hasKey: document.getElementById('apiKey').value.length > 0, width: document.documentElement.scrollWidth };
   })()`);
+  check(
+    settingsInfo.reverted &&
+      settingsInfo.paused &&
+      timerActions.join(',') === 'start,pause,resume,stop',
+    '番茄钟控制、暂停显示与还原草稿正常'
+  );
   check(settingsInfo.model === 'example-model', '设置页加载和独立 preload 正常');
   check(settingsSaved && settingsInfo.status.includes('已保存'), '设置页表单可保存');
   check(!settingsInfo.hasKey, '设置页不回显 API Key');

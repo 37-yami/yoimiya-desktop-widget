@@ -37,7 +37,17 @@ for (const tab of tabs) {
   });
 }
 
+let baseline;
+const discard = document.getElementById('discardSettings');
+function updateDirty() {
+  if (!baseline) return;
+  const draft = formValues();
+  setDirty(
+    fields.some((field) => draft[field.id] !== baseline[field.id] || field.validity.badInput)
+  );
+}
 function setDirty(dirty) {
+  discard.hidden = !dirty;
   const badge = document.getElementById('saveState');
   badge.dataset.dirty = String(dirty);
   badge.textContent = dirty ? '未保存更改' : '已保存';
@@ -63,12 +73,12 @@ function syncControls() {
 
 for (const field of fields) {
   field.addEventListener('input', () => {
-    setDirty(true);
     syncControls();
+    updateDirty();
   });
   field.addEventListener('change', () => {
-    setDirty(true);
     syncControls();
+    updateDirty();
   });
 }
 
@@ -164,6 +174,10 @@ function showVoiceFields(data) {
     else field.value = data[id];
   }
   syncControls();
+  // 即时切换参考音频只更新语音配置基线，保留其他分组的草稿。
+  const current = formValues();
+  for (const key of Object.keys(current)) if (key.startsWith('tts')) baseline[key] = current[key];
+  updateDirty();
 }
 
 function showState(data) {
@@ -181,7 +195,9 @@ function showState(data) {
   showVoiceState(data);
   showVoiceProgress(data.voiceServiceState);
   syncControls();
+  baseline = formValues();
   setDirty(false);
+  showTimer(data.activeTimer);
   document.getElementById('apiKey').type = 'password';
   document.getElementById('toggleApiKey').textContent = '显示';
   document.getElementById('toggleApiKey').setAttribute('aria-pressed', 'false');
@@ -206,6 +222,16 @@ window.settingsAPI
   .catch(() => {
     status.textContent = '读取失败，请关闭后重试';
   });
+
+discard.addEventListener('click', async () => {
+  if (!window.confirm('撤销尚未保存的修改？计时和已加载的语音不会改变。')) return;
+  try {
+    showState(await window.settingsAPI.get());
+    status.textContent = '已恢复保存的设置';
+  } catch {
+    status.textContent = '读取失败，草稿已保留';
+  }
+});
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -375,3 +401,58 @@ async function showHistory(clear) {
 document.getElementById('readChat').addEventListener('click', () => showHistory(false));
 document.getElementById('clearChat').addEventListener('click', () => showHistory(true));
 window.settingsAPI.onHistoryReset?.(hideHistory);
+
+const timerAction = document.getElementById('timerAction');
+const timerStop = document.getElementById('timerStop');
+const focusInput = document.getElementById('focusMinutes');
+const restInput = document.getElementById('restMinutes');
+let activeTimer = null;
+let clockInterval;
+function drawTime() {
+  const ms = activeTimer
+    ? activeTimer.paused
+      ? activeTimer.remaining
+      : activeTimer.until - Date.now()
+    : focusInput.validity.valid
+      ? focusInput.valueAsNumber * 60000
+      : 0;
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  document.getElementById('timerClock').textContent =
+    String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+}
+function showTimer(active) {
+  activeTimer = active;
+  clearInterval(clockInterval);
+  const phase = { focus: '专注', rest: '休息', reminder: '提醒' };
+  document.getElementById('timerPhase').textContent = active
+    ? phase[active.kind] + (active.paused ? ' · 已暂停' : '中')
+    : '准备专注';
+  timerAction.textContent = active ? (active.paused ? '继续' : '暂停') : '开始专注';
+  timerStop.hidden = !active;
+  document.getElementById('timerHint').textContent = active
+    ? '调整时长只影响下一轮。暂停专注时恢复日常搭话。'
+    : '点击开始使用上方时长。保存设置后，右键菜单也会使用这组时长。';
+  drawTime();
+  if (active && !active.paused) clockInterval = setInterval(drawTime, 1000);
+}
+async function controlTimer(action) {
+  if (action === 'start' && (!focusInput.reportValidity() || !restInput.reportValidity())) return;
+  timerAction.disabled = timerStop.disabled = true;
+  try {
+    const active = await window.settingsAPI.timer(action, {
+      focusMinutes: focusInput.valueAsNumber,
+      restMinutes: restInput.valueAsNumber,
+    });
+    showTimer(active);
+  } catch {
+    status.textContent = '计时操作失败，请重新打开设置后再试。';
+  } finally {
+    timerAction.disabled = timerStop.disabled = false;
+  }
+}
+focusInput.addEventListener('input', drawTime);
+timerAction.addEventListener('click', () =>
+  controlTimer(!activeTimer ? 'start' : activeTimer.paused ? 'resume' : 'pause')
+);
+timerStop.addEventListener('click', () => controlTimer('stop'));
+window.settingsAPI.onTimer?.(showTimer);

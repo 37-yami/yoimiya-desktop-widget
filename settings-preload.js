@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('settingsAPI', {
   onHistoryReset: (callback) => ipcRenderer.on('history-reset', () => callback()),
   history: (clear = false) => ipcRenderer.invoke('recent-chat', clear),
+  timer: (action, options) => ipcRenderer.invoke('timer-control', action, options),
+  onTimer: (callback) => ipcRenderer.on('timer-changed', (_event, active) => callback(active)),
   get: () => ipcRenderer.invoke('get-preferences'),
   save: (values) => ipcRenderer.invoke('save-preferences', values),
   retry: () => ipcRenderer.invoke('retry-ai'),

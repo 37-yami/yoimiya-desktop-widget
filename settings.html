@@ -117,6 +117,42 @@
                 <p class="field-hint">同时缩放角色、气泡和输入条。保存后生效。</p>
               </fieldset>
               <fieldset class="settings-card">
+                <legend>番茄钟与提醒</legend>
+                <div class="timer-strip">
+                  <div>
+                    <span id="timerPhase">准备专注</span
+                    ><strong id="timerClock" role="timer">25:00</strong>
+                  </div>
+                  <div class="timer-actions">
+                    <button id="timerAction" class="button button-secondary" type="button">
+                      开始专注
+                    </button>
+                    <button id="timerStop" type="button" class="button" hidden>取消计时</button>
+                  </div>
+                </div>
+                <div class="field-grid">
+                  <label for="focusMinutes"
+                    >专注时长
+                    <div class="input-unit">
+                      <input id="focusMinutes" type="number" min="1" max="180" required /><span
+                        >分钟</span
+                      >
+                    </div></label
+                  >
+                  <label for="restMinutes"
+                    >休息时长
+                    <div class="input-unit">
+                      <input id="restMinutes" type="number" min="1" max="180" required /><span
+                        >分钟</span
+                      >
+                    </div></label
+                  >
+                </div>
+                <p class="field-hint" id="timerHint">
+                  点击开始使用上方时长。保存设置后，右键菜单也会使用这组时长。
+                </p>
+              </fieldset>
+              <fieldset class="settings-card">
                 <legend>日常搭话</legend>
                 <label class="switch-row" for="proactiveEnabled"
                   ><span
@@ -393,6 +429,9 @@
               <span id="saveState" class="save-state" data-dirty="false">正在读取</span
               ><span id="status" role="status" aria-live="polite">正在读取设置…</span>
             </div>
+            <button type="button" id="discardSettings" class="button button-secondary" hidden>
+              撤销修改
+            </button>
             <button type="submit" id="saveSettings" class="button button-primary save-button">
               保存设置 <span aria-hidden="true">↗</span>
             </button>
