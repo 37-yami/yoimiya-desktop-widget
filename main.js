@@ -34,8 +34,6 @@ const { clearRunAsNode, isDevMode } = require('./env');
 // 兜底：清理 ELECTRON_RUN_AS_NODE 残留（start:win 在部分 shell 下的坑）
 clearRunAsNode(process.env);
 const {
-  WIDGET_WIDTH,
-  WIDGET_HEIGHT,
   EDGE_RIGHT,
   EDGE_BOTTOM,
   FULLSCREEN_THRESHOLD,
@@ -89,6 +87,35 @@ function localVoiceProfile() {
 
 // 设置持久化（electron-store，写入 userData/widget-settings.json）
 initStore();
+const {
+  widgetSize,
+  loginOptions,
+  loginEnabled,
+  updateLogin,
+  origin,
+  validAiUrl,
+} = require('./desktop');
+const login = loginOptions(app, process.env, process.execPath, __dirname);
+let WIDGET_WIDTH, WIDGET_HEIGHT;
+function applySize(percent, area) {
+  const { width, height, scale } = widgetSize(percent, area);
+  WIDGET_WIDTH = width;
+  WIDGET_HEIGHT = height;
+  return scale;
+}
+function resizeWidget(percent) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const bounds = mainWindow.getBounds();
+  const scale = applySize(percent, screen.getDisplayMatching(bounds).workArea);
+  const [x, y] = clampToWorkArea(
+    bounds.x + bounds.width - WIDGET_WIDTH,
+    bounds.y + bounds.height - WIDGET_HEIGHT
+  );
+  stopInertia();
+  mainWindow.setBounds({ x, y, width: WIDGET_WIDTH, height: WIDGET_HEIGHT });
+  mainWindow.webContents.setZoomFactor(scale);
+  saveWindowPosition();
+}
 
 // 角色包同步 IPC —— 必须在 createWindow 之前注册（preload 启动时会同步请求）
 const characterPack = buildCharacterPack();
@@ -128,12 +155,13 @@ let tray = null;
 let settingsWindow = null;
 
 function getPreferences() {
-  return applyVoiceProfile(
+  const result = applyVoiceProfile(
     sanitizePreferences(
       Object.fromEntries(Object.keys(DEFAULT_PREFERENCES).map((key) => [key, getSetting(key)]))
     ),
     localVoiceProfile()
   );
+  return { ...result, focusing: timer.current()?.kind === 'focus' };
 }
 
 function loadRuntimeLlmConfig() {
@@ -142,14 +170,22 @@ function loadRuntimeLlmConfig() {
     (app.isPackaged ? path.dirname(process.execPath) : __dirname);
   const config = loadLlmConfig(process.env, path.join(directory, '.env.local'));
   const encrypted = getSetting('llmApiKeyEncrypted');
-  if (encrypted) {
+  const envOrigin = origin(config.baseUrl);
+  config.baseUrl = getSetting('llmBaseUrl') || config.baseUrl;
+  const target = origin(config.baseUrl);
+  const safeTarget = target && validAiUrl(config.baseUrl);
+  if (!safeTarget || envOrigin !== target || getSetting('llmKeyDisabled') || encrypted)
+    config.apiKey = '';
+  config.keySource = config.apiKey ? '环境变量或 .env.local' : '';
+  if (encrypted && safeTarget && (getSetting('llmKeyOrigin') || target) === target) {
     try {
       config.apiKey = safeStorage.decryptString(Buffer.from(encrypted, 'base64'));
+      config.keySource = 'Windows 加密存储';
     } catch (_) {
       console.warn('保存的 API Key 无法解密，请在设置中重新填写');
     }
   }
-  config.baseUrl = getSetting('llmBaseUrl') || config.baseUrl;
+
   config.model = getSetting('llmModel') || config.model;
   config.enabled = Boolean(config.apiKey);
   return config;
@@ -161,6 +197,8 @@ function publicPreferences() {
     ...getPreferences(),
     llmBaseUrl: llmConfig.baseUrl,
     llmModel: llmConfig.model,
+    autoStart: loginEnabled(app, login),
+    keySource: llmConfig.keySource,
     apiKeyConfigured: llmConfig.enabled,
     aiSuspended: llmSuspended,
     voiceProfileName: profile?.name || '',
@@ -255,6 +293,32 @@ let llmSuspended = false; // 连续失败 ≥3 次后本次运行期内停用（
 let activeReply = null;
 /** 输入条里的多轮对话历史：只记打字发起的轮次，戳一戳和主动搭话不算 */
 const chatHistory = createChatHistory();
+function clearHistory() {
+  chatHistory.clear();
+  settingsWindow?.webContents.send('history-reset');
+}
+const { createTimer, timerItems } = require('./focus-timer');
+const timer = createTimer(
+  (active) => {
+    if (mainWindow && !mainWindow.isDestroyed())
+      mainWindow.webContents.send('preferences-changed', getPreferences());
+    tray?.setToolTip(
+      active
+        ? '计时结束于 ' + new Date(active.until).toLocaleTimeString()
+        : '宵宫桌面挂件 — 点击恢复显示'
+    );
+  },
+  ({ kind }) => {
+    const message = {
+      focus: '专注结束，休息 5 分钟吧。',
+      rest: '休息结束了。',
+      reminder: '你设置的提醒到时间了。',
+    }[kind];
+    tray?.displayBalloon?.({ title: '宵宫 · 计时提醒', content: message, noSound: true });
+    if (!fullscreenHidden && !hiddenManually) mainWindow?.webContents.send('timer-notice', message);
+  }
+);
+
 /** 聊天输入条是否展开（右键菜单的勾选状态与渲染层保持同步） */
 let chatPanelOpen = false;
 
@@ -445,7 +509,7 @@ function buildContextMenu() {
       },
     },
     {
-      label: llmAvailable() ? '💬 AI 对话（DeepSeek）' : '💬 AI 对话（未配置/已停用）',
+      label: llmAvailable() ? '💬 AI 对话' : '💬 AI 对话（未配置/已停用）',
       type: 'checkbox',
       checked: aiChatEnabled && llmAvailable(),
       enabled: llmAvailable(),
@@ -453,7 +517,7 @@ function buildContextMenu() {
         aiChatEnabled = menuItem.checked;
         if (!aiChatEnabled) {
           cancelAiReply();
-          chatHistory.clear(); // 关掉 AI 对话 = 结束这段对话
+          clearHistory(); // 关掉 AI 对话 = 结束这段对话
         }
         setSetting('aiChatEnabled', aiChatEnabled); // 💾 持久化
         if (mainWindow && !mainWindow.isDestroyed()) {
@@ -485,6 +549,7 @@ function buildContextMenu() {
         mainWindow?.webContents.send('ai-chat-toggled', aiChatEnabled);
       },
     },
+    timerItems(timer),
     ...devMenuItems(),
     {
       label: '❌ 关闭挂件',
@@ -754,7 +819,7 @@ function startProactiveScheduler() {
     if (!mainWindow || mainWindow.isDestroyed() || hiddenManually) return;
     if (fullscreenHidden || mousePassthroughLocked) return; // 全屏隐形期间保持完全退场（不出声不冒泡）
     const preferences = getPreferences();
-    if (!preferences.proactiveEnabled || isQuietHour(preferences)) return;
+    if (preferences.focusing || !preferences.proactiveEnabled || isQuietHour(preferences)) return;
     const now = Date.now();
     if (now - lastProactiveAt < preferences.proactiveCooldownMinutes * 60000) return;
 
@@ -787,6 +852,7 @@ function stopProactiveScheduler() {
 // 🪟 创建透明无边框置顶窗口
 // ============================================================
 function createWindow() {
+  const zoomFactor = applySize(getPreferences().widgetScale, screen.getPrimaryDisplay().workArea);
   const {
     x: areaX,
     y: areaY,
@@ -838,6 +904,7 @@ function createWindow() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      zoomFactor,
       preload: path.join(__dirname, 'preload.js'),
     },
   });
@@ -924,7 +991,8 @@ app.on('window-all-closed', () => {
 });
 
 // 确保应用最终能退出（同时销毁托盘，避免 Windows 托盘图标残留）
-app.on('before-quit', () => {
+app.on('will-quit', () => {
+  timer.stop();
   voiceService.stop();
   cancelAiReply();
   stopFullscreenPolling();
@@ -972,6 +1040,16 @@ function fromWidgetWindow(sender) {
 }
 ipcMain.on('chat-panel-closed', (event) => {
   if (fromWidgetWindow(event.sender)) chatPanelOpen = false;
+});
+ipcMain.handle('recent-chat', (event, clear) => {
+  if (event.sender !== settingsWindow?.webContents) throw new Error('无权访问聊天记录');
+  if (clear === true) clearHistory();
+  return chatHistory
+    .forRequest()
+    .map(({ role, content }) => ({
+      role,
+      content: role === 'assistant' ? parseLlmJson(content)?.text || '' : content,
+    }));
 });
 ipcMain.handle('get-preferences', (event) => {
   if (event.sender !== settingsWindow?.webContents) throw new Error('无权访问设置');
@@ -1095,23 +1173,40 @@ ipcMain.handle('save-preferences', (event, values) => {
     const key = String(values.apiKey || '').trim();
     if (key && !safeStorage.isEncryptionAvailable())
       throw new Error('Windows 加密服务不可用，无法保存 Key');
+    if (!validAiUrl(baseUrl)) throw new Error('远程 AI 接口请使用 HTTPS，本机可使用 HTTP');
+    if (
+      !key &&
+      !values.clearKey &&
+      (llmConfig.enabled || getSetting('llmApiKeyEncrypted')) &&
+      origin(baseUrl) !== origin(llmConfig.baseUrl)
+    )
+      throw new Error('已更换接口来源，请重新填写 Key 或勾选清除密钥');
     const encrypted = key ? safeStorage.encryptString(key).toString('base64') : null;
-    if (encrypted) setSetting('llmApiKeyEncrypted', encrypted);
+    const previous = getPreferences();
+    if (values.autoStartChanged === true) updateLogin(app, login, values.autoStart);
+    if (encrypted || values.clearKey) {
+      setSetting('llmApiKeyEncrypted', encrypted || '');
+      setSetting('llmKeyDisabled', !encrypted);
+      setSetting('llmKeyOrigin', encrypted ? origin(baseUrl) : '');
+    }
     setSetting('llmBaseUrl', baseUrl);
     setSetting('llmModel', model);
     for (const [name, value] of Object.entries(preferences)) setSetting(name, value);
-    cancelAiReply();
+    if (previous.widgetScale !== preferences.widgetScale) resizeWidget(preferences.widgetScale);
     const nextLlmConfig = loadRuntimeLlmConfig();
     const aiChanged =
       nextLlmConfig.baseUrl !== llmConfig.baseUrl ||
       nextLlmConfig.model !== llmConfig.model ||
       nextLlmConfig.apiKey !== llmConfig.apiKey;
     llmConfig = nextLlmConfig;
-    llmFailCount = 0;
-    llmSuspended = false;
-    if (aiChanged) chatHistory.clear(); // 仅连接或模型变化时开始新对话
-    mainWindow?.webContents.send('preferences-changed', preferences);
-    mainWindow?.webContents.send('ai-chat-toggled', aiChatEnabled && llmAvailable());
+    if (aiChanged) {
+      cancelAiReply();
+      llmFailCount = 0;
+      llmSuspended = false;
+      clearHistory();
+      mainWindow?.webContents.send('ai-chat-toggled', aiChatEnabled && llmAvailable());
+    }
+    mainWindow?.webContents.send('preferences-changed', getPreferences(), aiChanged);
     return { ok: true, preferences: publicPreferences() };
   } catch (err) {
     return { ok: false, error: err.message };

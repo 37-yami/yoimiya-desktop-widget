@@ -99,6 +99,24 @@
                 <span class="section-number" aria-hidden="true">01</span>
               </div>
               <fieldset class="settings-card">
+                <legend>桌面与启动</legend>
+                <label class="switch-row" for="autoStart"
+                  ><span
+                    ><strong>开机自启</strong
+                    ><small>默认关闭。开启后，登录 Windows 时启动挂件。</small></span
+                  ><span class="switch"
+                    ><input id="autoStart" type="checkbox" /><span
+                      class="switch-track"
+                      aria-hidden="true"
+                    ></span></span
+                ></label>
+                <label for="widgetScale"
+                  >挂件大小 <output id="scaleDisplay">100%</output>
+                  <input type="range" id="widgetScale" min="50" max="200" step="5" value="100"
+                /></label>
+                <p class="field-hint">同时缩放角色、气泡和输入条。保存后生效。</p>
+              </fieldset>
+              <fieldset class="settings-card">
                 <legend>日常搭话</legend>
                 <label class="switch-row" for="proactiveEnabled"
                   ><span
@@ -113,16 +131,24 @@
                   <label for="proactiveIdleMinutes"
                     >空闲多久后搭话
                     <div class="input-unit">
-                      <input id="proactiveIdleMinutes" type="number" min="1" max="180" /><span
-                        >分钟</span
-                      >
+                      <input
+                        id="proactiveIdleMinutes"
+                        type="number"
+                        required
+                        min="1"
+                        max="180"
+                      /><span>分钟</span>
                     </div></label
                   ><label for="proactiveCooldownMinutes"
                     >两次搭话的间隔
                     <div class="input-unit">
-                      <input id="proactiveCooldownMinutes" type="number" min="1" max="180" /><span
-                        >分钟</span
-                      >
+                      <input
+                        id="proactiveCooldownMinutes"
+                        type="number"
+                        required
+                        min="1"
+                        max="180"
+                      /><span>分钟</span>
                     </div></label
                   >
                 </div>
@@ -141,12 +167,16 @@
                   <label for="quietStartHour"
                     >开始时间
                     <div class="input-unit">
-                      <input id="quietStartHour" type="number" min="0" max="23" /><span>时</span>
+                      <input id="quietStartHour" type="number" required min="0" max="23" /><span
+                        >时</span
+                      >
                     </div></label
                   ><label for="quietEndHour"
                     >结束时间
                     <div class="input-unit">
-                      <input id="quietEndHour" type="number" min="0" max="23" /><span>时</span>
+                      <input id="quietEndHour" type="number" required min="0" max="23" /><span
+                        >时</span
+                      >
                     </div></label
                   >
                 </div>
@@ -191,7 +221,7 @@
                     spellcheck="false"
                 /></label>
                 <label for="apiKey"
-                  >API Key <span class="field-tag">留空保留当前配置</span>
+                  >API Key <span class="field-tag">同一接口留空保留</span>
                   <div class="secret-field">
                     <input
                       id="apiKey"
@@ -210,14 +240,37 @@
                     </button>
                   </div></label
                 >
-                <p class="field-hint">
-                  新填入的 Key 使用 Windows 加密后保存，已保存的 Key 不会回显。
-                </p>
+                <p class="field-hint">新 Key 在 Windows 加密保存。更换接口来源需重新填写。</p>
+                <label class="switch-row" for="clearKey"
+                  ><span
+                    ><strong>清除密钥</strong
+                    ><small>保存时删除本地密钥并停用环境密钥，重新填写后可启用。</small></span
+                  ><span class="switch"
+                    ><input type="checkbox" id="clearKey" /><span
+                      class="switch-track"
+                      aria-hidden="true"
+                    ></span></span
+                ></label>
                 <div class="card-actions">
                   <button class="button button-secondary" type="button" id="retry">
                     重置连接状态 <span aria-hidden="true">↻</span></button
                   ><span class="action-hint">连接失败后可以重新尝试</span>
                 </div>
+              </fieldset>
+              <fieldset class="settings-card">
+                <legend>近期对话</legend>
+                <p class="field-hint">
+                  仅保留最近 30 分钟内的 10 轮对话，退出即清除。点击查看或刷新。
+                </p>
+                <div class="card-actions">
+                  <button type="button" class="button button-secondary" id="readChat">
+                    查看对话
+                  </button>
+                  <button type="button" class="button button-secondary" id="clearChat">
+                    清空记录
+                  </button>
+                </div>
+                <div id="recentChat" hidden tabindex="0" aria-label="近期对话"></div>
               </fieldset>
               <div class="note-card">
                 <span aria-hidden="true">✧</span>
@@ -323,7 +376,7 @@
                   <label for="ttsTimeoutSeconds"
                     >单句合成超时
                     <div class="input-unit timeout-field">
-                      <input id="ttsTimeoutSeconds" type="number" min="1" max="180" /><span
+                      <input id="ttsTimeoutSeconds" type="number" required min="1" max="180" /><span
                         >秒</span
                       >
                     </div></label

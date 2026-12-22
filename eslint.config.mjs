@@ -16,7 +16,7 @@ export default [
   },
   js.configs.recommended,
   {
-    files: ['widget.js', 'settings.js'],
+    files: ['widget.js', 'sprite-layers.js', 'settings.js'],
     languageOptions: { globals: { ...globals.browser } },
   },
   {

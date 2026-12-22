@@ -903,3 +903,34 @@ summary:focus-visible {
     scroll-behavior: auto !important;
   }
 }
+
+#widgetScale {
+  width: 100%;
+  accent-color: #ce512d;
+  cursor: pointer;
+}
+#scaleDisplay {
+  float: right;
+  color: #ae4021;
+  font-variant-numeric: tabular-nums;
+}
+
+#recentChat {
+  max-height: 240px;
+  overflow-y: auto;
+  margin-top: 14px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.65;
+}
+#recentChat p {
+  border-radius: 12px;
+  background: #fff1df;
+  padding: 9px 14px;
+  margin: 6px 24px 6px 0;
+  white-space: pre-wrap;
+}
+#recentChat .user {
+  background: #f3f1ed;
+  margin: 6px 0 6px 24px;
+}

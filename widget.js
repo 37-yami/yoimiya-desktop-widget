@@ -10,7 +10,7 @@
   let preferences = { proactiveEnabled: true, systemVoiceEnabled: true };
 
   function autoTalkAllowed() {
-    if (!preferences.proactiveEnabled) return false;
+    if (preferences.focusing || !preferences.proactiveEnabled) return false;
     if (!preferences.quietHoursEnabled) return true;
     const hour = new Date().getHours();
     const start = preferences.quietStartHour,
@@ -33,8 +33,9 @@
    *   ③ 'window-shown'  — 窗口被恢复显示
    */
   if (window.electronAPI) {
-    window.electronAPI.onPreferencesChanged?.((values) => {
+    window.electronAPI.onPreferencesChanged?.((values, reset) => {
       preferences = values;
+      if (!reset) return;
       cancelAiRequest();
       hideBubble();
     });
@@ -154,42 +155,7 @@
     EMOTION_SPRITES && window.electronAPI?.getSpriteMode?.() === 'ai' ? 'ai' : 'original';
 
   const characterInner = document.getElementById('characterInner');
-  const spriteLayers = [document.getElementById('spriteA'), document.getElementById('spriteB')];
-  let activeLayer = 0; // 当前显示的那一层下标
-  let currentPose = null; // 当前姿势名
-  let poseToken = 0; // 快速连切时，丢弃迟到的旧图 onload
-
-  /**
-   * 切换姿势立绘。新图加载完成后才交接，期间旧图保持可见（不闪白）。
-   * @param {string} pose original / idle / happy / excited / shy / sad / sleepy
-   * @returns {boolean} 是否有可用的立绘
-   */
-  function setPose(pose) {
-    const src = POSE_SOURCES[pose] || POSE_SOURCES.original;
-    if (!src) return false;
-    if (currentPose === pose) return true;
-    currentPose = pose;
-
-    const token = ++poseToken;
-    const next = spriteLayers[1 - activeLayer];
-    const cur = spriteLayers[activeLayer];
-    next.onload = () => {
-      if (token !== poseToken) return;
-      next.classList.add('is-active');
-      cur.classList.remove('is-active');
-      activeLayer = 1 - activeLayer;
-    };
-    next.onerror = () => {
-      /* 加载失败：保持当前画面 */
-    };
-    next.src = src;
-    return true;
-  }
-
-  // 初始立绘：原形态 → 原图；AI 形态 → 待机姿势
-  const initialPose = spriteMode === 'ai' ? 'idle' : 'original';
-  spriteLayers[0].src = POSE_SOURCES[initialPose];
-  currentPose = initialPose;
+  const {setPose,getPose}=window.createSpriteLayers(POSE_SOURCES,spriteMode==='ai'?'idle':'original');
 
   /**
    * 音效状态 —— 由主进程右键菜单通过 IPC 控制
@@ -639,7 +605,7 @@
 
   // ========================================================
   // ⌨️ 聊天输入条（右键菜单「和宵宫聊天」唤起）
-  // 🎤 语音输入尚未开放：麦克风按钮只作为功能预告入口保留
+  // 麦克风仅作预告，不会打开录音设备。
   // ========================================================
 
   const chatBar = document.getElementById('chatBar');
@@ -1064,7 +1030,7 @@
     showBubble,
     pickSystemLine,
     showSystemBubbleWithEmotion,
-    getPose: () => currentPose,
+    getPose,
     getMode: () => spriteMode,
     getEmotion: () => currentEmotion,
     getAudioState: () => ({
@@ -1433,6 +1399,9 @@
     markInteract();
     showNotice('（语音输入还在准备中，敬请期待。现在可以先打字～）');
     chatInput.focus();
+  });
+  window.electronAPI?.onTimerNotice?.((message) => {
+    if (!aiBusy && !widgetHidden) showNotice(message);
   });
   // 按钮不抢键盘焦点：点了按钮之后回车和打字仍然落在输入框里
   for (const button of [chatMic, chatSend]) {

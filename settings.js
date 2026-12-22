@@ -10,6 +10,7 @@ const tabs = [...document.querySelectorAll('[data-settings-tab]')];
 const panels = [...document.querySelectorAll('[data-settings-panel]')];
 
 function showPanel(name, focus = false) {
+  if (name !== 'ai') hideHistory();
   for (const tab of tabs) {
     const selected = tab.dataset.settingsTab === name;
     tab.setAttribute('aria-selected', String(selected));
@@ -42,7 +43,14 @@ function setDirty(dirty) {
   badge.textContent = dirty ? '未保存更改' : '已保存';
 }
 
+let initialLogin = false;
 function syncControls() {
+  document.getElementById('scaleDisplay').textContent =
+    document.getElementById('widgetScale').value + '%';
+  const clear = document.getElementById('clearKey').checked;
+  const secret = document.getElementById('apiKey');
+  if (clear) secret.value = '';
+  secret.disabled = clear;
   for (const id of ['proactiveIdleMinutes', 'proactiveCooldownMinutes']) {
     document.getElementById(id).disabled = !document.getElementById('proactiveEnabled').checked;
   }
@@ -54,7 +62,10 @@ function syncControls() {
 }
 
 for (const field of fields) {
-  field.addEventListener('input', () => setDirty(true));
+  field.addEventListener('input', () => {
+    setDirty(true);
+    syncControls();
+  });
   field.addEventListener('change', () => {
     setDirty(true);
     syncControls();
@@ -99,8 +110,10 @@ const formValues = () =>
       field.id,
       field.type === 'checkbox'
         ? field.checked
-        : field.type === 'number'
-          ? Number(field.value)
+        : field.type === 'number' || field.type === 'range'
+          ? field.value === ''
+            ? null
+            : Number(field.value)
           : field.value,
     ])
   );
@@ -154,6 +167,8 @@ function showVoiceFields(data) {
 }
 
 function showState(data) {
+  initialLogin = Boolean(data.autoStart);
+  data = { ...data, widgetScale: data.widgetScale ?? 100 };
   for (const field of fields) {
     if (field.id === 'apiKey') {
       field.value = '';
@@ -178,7 +193,7 @@ function showConnectionStatus(data) {
     Boolean(data.apiKeyConfigured && !data.aiSuspended)
   );
   document.getElementById('connectionStatus').textContent = data.apiKeyConfigured
-    ? `已配置 Key · ${data.aiSuspended ? '连续请求失败，已暂停，可重置后重试' : '可在右键菜单启用 AI'}`
+    ? `已配置 Key（${data.keySource || '本地'}） · ${data.aiSuspended ? '连续请求失败，已暂停，可重置后重试' : '可在右键菜单启用 AI'}`
     : '尚未配置 Key，当前使用本地台词';
 }
 
@@ -206,6 +221,7 @@ form.addEventListener('submit', async (event) => {
   }
   const values = formValues();
   try {
+    values.autoStartChanged = values.autoStart !== initialLogin;
     const result = await window.settingsAPI.save(values);
     if (!result.ok) throw new Error(result.error);
     showState(result.preferences);
@@ -285,7 +301,17 @@ function stopPreview() {
   previewUrl = null;
 }
 
-window.addEventListener('beforeunload', stopPreview);
+window.addEventListener('beforeunload', (event) => {
+  if (
+    document.getElementById('saveState').dataset.dirty === 'true' &&
+    !window.confirm('还有未保存的设置，确定放弃修改并关闭吗？')
+  ) {
+    event.preventDefault();
+    event.returnValue = false;
+    return;
+  }
+  stopPreview();
+});
 document.getElementById('previewVoice').addEventListener('click', async () => {
   voiceBusy = true;
   showVoiceProgress({ stage: 'checking', message: '正在准备角色声音，服务未启动时将自动启动…' });
@@ -313,3 +339,39 @@ document.getElementById('previewVoice').addEventListener('click', async () => {
     document.getElementById('voiceStatus').setAttribute('aria-busy', 'false');
   }
 });
+
+const recentChat = document.getElementById('recentChat');
+let historyVersion = 0;
+let historyRefresh;
+function hideHistory() {
+  clearTimeout(historyRefresh);
+  historyVersion++;
+  recentChat.replaceChildren();
+  recentChat.hidden = true;
+}
+async function showHistory(clear) {
+  if (clear && !window.confirm('清空本次对话记录？此操作无法撤销。')) return;
+  const version = ++historyVersion;
+  try {
+    const rows = await window.settingsAPI.history(clear);
+    if (version !== historyVersion) return;
+    recentChat.replaceChildren();
+    for (const row of rows) {
+      const line = document.createElement('p');
+      line.className = row.role;
+      line.textContent = (row.role === 'user' ? '我 · ' : '宵宫 · ') + row.content;
+      recentChat.append(line);
+    }
+    if (!rows.length) recentChat.textContent = '暂无近期对话';
+    clearTimeout(historyRefresh);
+    if (rows.length) historyRefresh = setTimeout(() => showHistory(false), 60000);
+    recentChat.hidden = false;
+    recentChat.scrollTop = recentChat.scrollHeight;
+    document.getElementById('readChat').textContent = '刷新对话';
+  } catch {
+    status.textContent = '读取对话失败';
+  }
+}
+document.getElementById('readChat').addEventListener('click', () => showHistory(false));
+document.getElementById('clearChat').addEventListener('click', () => showHistory(true));
+window.settingsAPI.onHistoryReset?.(hideHistory);

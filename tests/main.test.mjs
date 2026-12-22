@@ -35,9 +35,15 @@ function mainHarness(overrides = {}, llm = {}, modules = {}) {
       this.position = [options.x, options.y];
       this.webContents = new EventEmitter();
       this.webContents.send = (...args) => sent.push(args);
+      this.webContents.setZoomFactor = (value) => {
+        this.zoom = value;
+      };
       this.webContents.focus = () => {};
       this.webContents.setWindowOpenHandler = () => {};
       windows.push(this);
+    }
+    setBounds(bounds) {
+      this.bounds = bounds;
     }
     loadFile() {}
     show() {}
@@ -629,4 +635,65 @@ test('a long chat message is cut at 300 characters without leaving half an emoji
   const event = enableAiChat(h);
   await h.handlers.get('llm-chat')(event, 'x'.repeat(299) + '🎆' + 'y', 'r1', { chat: true });
   assert.equal(requests[0].userText, 'x'.repeat(299));
+});
+
+test('changing the API origin never silently forwards the previous key', () => {
+  const h = mainHarness();
+  const event = saveAiSettings(h);
+  const save = h.handlers.get('save-preferences');
+  const values = { llmBaseUrl: 'https://other.example/v1', llmModel: 'test-model' };
+  assert.equal(save(event, values).ok, false);
+  assert.equal(h.settings.llmBaseUrl, 'https://example.com/v1');
+  assert.equal(save(event, { ...values, clearKey: true }).preferences.apiKeyConfigured, false);
+  assert.equal(h.settings.llmApiKeyEncrypted, '');
+  assert.equal(h.settings.llmKeyDisabled, true);
+});
+
+test('changing quiet hours does not abort the current request or erase chat', async () => {
+  let finish, signal;
+  const h = mainHarness(
+    {},
+    {
+      chatComplete: (_config, opts) => {
+        signal = opts.signal;
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      },
+    }
+  );
+  const event = enableAiChat(h);
+  const pending = h.handlers.get('llm-chat')(event, '你好', 'live', { chat: true });
+  const settingsEvent = { sender: h.windows[1].webContents };
+  const prefs = h.handlers.get('get-preferences')(settingsEvent);
+  assert.equal(prefs.autoStart, false);
+  const saved = h.handlers.get('save-preferences')(settingsEvent, {
+    ...prefs,
+    quietHoursEnabled: true,
+  });
+  assert.equal(saved.ok, true);
+  assert.equal(signal.aborted, false);
+  finish(rawReply(1));
+  assert.equal((await pending).ok, true);
+  const history = h.handlers.get('recent-chat');
+  assert.throws(() => history(event), /无权/);
+  assert.deepEqual(
+    history(settingsEvent).map((item) => item.content),
+    ['你好', '回复1']
+  );
+  assert.equal(history(settingsEvent, true).length, 0);
+});
+
+test('resizing preserves the bottom-right anchor and changes the window zoom', () => {
+  const h = mainHarness();
+  const event = saveAiSettings(h);
+  const prefs = h.handlers.get('get-preferences')(event);
+  const before = h.window.getBounds();
+  const result = h.handlers.get('save-preferences')(event, { ...prefs, widgetScale: 150 });
+  assert.equal(result.ok, true);
+  assert.equal(h.window.zoom, 1.5);
+  assert.equal(h.window.bounds.width, 360);
+  assert.equal(h.window.bounds.height, 525);
+  assert.equal(h.window.bounds.x + 360, before.x + 240);
+  assert.equal(h.window.bounds.y + 525, before.y + 350);
 });

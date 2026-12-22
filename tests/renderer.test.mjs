@@ -154,6 +154,10 @@ async function renderer({ character = manifest, hour } = {}) {
       pause() {}
     },
   };
+  vm.runInNewContext(
+    fs.readFileSync(new URL('../sprite-layers.js', import.meta.url), 'utf8'),
+    context
+  );
   vm.runInNewContext(fs.readFileSync(new URL('../widget.js', import.meta.url), 'utf8'), context);
   await Promise.resolve();
   const emit = (name, value) => listeners.get(name)?.forEach((cb) => cb(value));
@@ -569,4 +573,25 @@ test('a chat reply stays on screen longer than a poke reply', async () => {
     [...r.timers.values()].some((t) => t.ms === 4000),
     false
   );
+});
+
+test('a missing original falls back to idle', async () => {
+  const r = await renderer();
+  const first = r.element('spriteA');
+  first.onerror();
+  assert.equal(first.src, manifest.emotionSprites.idle);
+  first.onload();
+});
+
+test('a stale load cannot switch the visible pose after returning to original', async () => {
+  const r = await renderer();
+  r.element('spriteA').onload();
+  r.widget().setPose('happy');
+  const stale = r.element('spriteB').onload;
+  r.widget().setPose('original');
+  stale();
+  assert.equal(r.widget().getPose(), 'original');
+  r.widget().setPose('excited');
+  r.element('spriteB').onload();
+  assert.equal(r.widget().getPose(), 'excited');
 });

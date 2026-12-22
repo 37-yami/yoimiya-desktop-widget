@@ -1,4 +1,5 @@
 const DEFAULT_PREFERENCES = Object.freeze({
+  widgetScale: 100,
   proactiveEnabled: true,
   proactiveIdleMinutes: 15,
   proactiveCooldownMinutes: 20,
@@ -33,6 +34,16 @@ function sanitizePreferences(input = {}) {
     const value = input[key];
     if (typeof fallback === 'boolean') result[key] = typeof value === 'boolean' ? value : fallback;
     else if (typeof fallback === 'number') {
+      if (value == null || String(value).trim() === '') {
+        result[key] = fallback;
+        continue;
+      }
+      if (key === 'widgetScale') {
+        result[key] = Number.isFinite(Number(value))
+          ? Math.min(200, Math.max(50, Math.round(Number(value))))
+          : fallback;
+        continue;
+      }
       const max = key.endsWith('Hour') ? 23 : 180;
       const min = key.endsWith('Hour') ? 0 : 1;
       result[key] = Number.isFinite(Number(value))

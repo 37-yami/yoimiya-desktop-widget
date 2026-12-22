@@ -62,7 +62,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ---- 查询初始状态（渲染进程主动调用） ----
   getSettings: () => ipcRenderer.invoke('get-settings'),
   onPreferencesChanged: (callback) => {
-    ipcRenderer.on('preferences-changed', (_event, preferences) => callback(preferences));
+    ipcRenderer.on('preferences-changed', (_event, preferences, reset) =>
+      callback(preferences, reset)
+    );
   },
 
   // ---- LLM 对话（P1：DeepSeek 流式） ----
@@ -78,6 +80,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // ---- 聊天输入条（右键菜单唤起） ----
+  onTimerNotice: (callback) =>
+    ipcRenderer.on('timer-notice', (_event, message) => callback(message)),
   onOpenChatPanel: (callback) => {
     ipcRenderer.on('open-chat-panel', () => callback());
   },
