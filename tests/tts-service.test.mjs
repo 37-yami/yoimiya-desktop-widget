@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -6,7 +7,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { createVoiceService } = require('../tts-service');
+const { createVoiceService, restoreJiebaData } = require('../tts-service');
 
 function deployment(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-service-'));
@@ -152,4 +153,36 @@ test('startup timeout terminates only the process created for this attempt', asy
   });
   await assert.rejects(service.ensure(config), /启动超时/);
   assert.equal(killed, 1);
+});
+
+test('jieba repair checks both hashes before writing, and never overwrites existing data', (t) => {
+  const { directory } = deployment(t);
+  const python = path.join(directory, 'runtime', 'python.exe');
+  const site = path.join(directory, 'runtime', 'Lib', 'site-packages');
+  const file = (name) => path.join(site, name);
+  for (const name of ['jieba/analyse', 'jieba_fast/analyse', 'jieba_fast-0.53.dist-info'])
+    fs.mkdirSync(file(name), { recursive: true });
+  fs.writeFileSync(file('jieba_fast/__init__.py'), '');
+  const names = ['dict.txt', 'analyse/idf.txt'];
+  const entries = names.map((name) => {
+    fs.writeFileSync(file('jieba/' + name), name);
+    return (
+      'jieba_fast/' +
+      name +
+      ',sha256=' +
+      createHash('sha256').update(name).digest('base64url') +
+      ',' +
+      name.length
+    );
+  });
+  fs.writeFileSync(file('jieba_fast-0.53.dist-info/RECORD'), entries.join('\r\n'));
+  fs.writeFileSync(file('jieba/analyse/idf.txt'), 'x'.repeat(names[1].length));
+  assert.throws(() => restoreJiebaData(python), /idf.txt/);
+  assert.equal(fs.existsSync(file('jieba_fast/dict.txt')), false);
+  fs.writeFileSync(file('jieba/analyse/idf.txt'), names[1]);
+  assert.deepEqual(restoreJiebaData(python), names);
+  for (const name of names) assert.equal(fs.readFileSync(file('jieba_fast/' + name), 'utf8'), name);
+  fs.writeFileSync(file('jieba_fast/dict.txt'), 'custom');
+  assert.deepEqual(restoreJiebaData(python), []);
+  assert.equal(fs.readFileSync(file('jieba_fast/dict.txt'), 'utf8'), 'custom');
 });

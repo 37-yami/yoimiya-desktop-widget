@@ -1,8 +1,45 @@
 /** Start the prepared local Python service when needed. Never stop an external service. */
 const fs = require('fs');
 const path = require('path');
+const { createHash } = require('node:crypto');
 const { spawn } = require('child_process');
 const { checkTtsHealth } = require('./tts');
+
+// 部分 Windows 整合包缺少 jieba_fast 数据。仅补齐清单可验证的同一份词典。
+function restoreJiebaData(python) {
+  const site = path.join(path.dirname(python), 'Lib', 'site-packages');
+  if (!fs.existsSync(path.join(site, 'jieba_fast', '__init__.py'))) return [];
+  const missing = ['dict.txt', 'analyse/idf.txt'].filter(
+    (name) => !fs.existsSync(path.join(site, 'jieba_fast', name))
+  );
+  if (!missing.length) return [];
+  const metadata = fs
+    .readdirSync(site)
+    .filter((name) => /^jieba_fast-[^/]+\.dist-info$/i.test(name));
+  const record = metadata.length === 1 ? path.join(site, metadata[0], 'RECORD') : null;
+  const lines =
+    record && fs.existsSync(record) ? fs.readFileSync(record, 'utf8').split(/\r?\n/) : [];
+  const verified = missing.map((name) => {
+    const dest = path.join(site, 'jieba_fast', name);
+    const src = path.join(site, 'jieba', name);
+    const entry = lines.find((line) => line.startsWith('jieba_fast/' + name + ','))?.split(',');
+    const data = fs.existsSync(src) ? fs.readFileSync(src) : null;
+    if (
+      !data ||
+      !entry ||
+      data.length !== Number(entry[2]) ||
+      'sha256=' + createHash('sha256').update(data).digest('base64url') !== entry[1]
+    ) {
+      throw new Error(
+        '中文分词词典缺失，未找到校验一致的本地副本。请从相同版本的 GPT-SoVITS 运行环境恢复文件：' +
+          dest
+      );
+    }
+    return { dest, data };
+  });
+  for (const { dest, data } of verified) fs.writeFileSync(dest, data, { flag: 'wx' });
+  return missing;
+}
 
 function createVoiceService({
   health = checkTtsHealth,
@@ -87,6 +124,8 @@ function createVoiceService({
         throw new Error(`语音服务文件缺失：${file}。请运行 tts:prepare 检查部署配置`);
       }
     }
+    const restored = restoreJiebaData(python);
+    if (restored.length) report('checking', '已校验并补齐中文分词词典：' + restored.join('、'));
     // api_v2 rewrites its startup config after switching weights. Generate a dedicated
     // config for this launch rather than trusting a previously rewritten preset YAML.
     const config = path.join(directory, 'yoimiya-voice-runtime.local.json');
@@ -208,4 +247,4 @@ function createVoiceService({
   };
 }
 
-module.exports = { createVoiceService };
+module.exports = { createVoiceService, restoreJiebaData };

@@ -222,3 +222,9 @@ RTX 4060 Laptop 上，12 种组合均完成实际加载与同一句话合成，�
 - **打包版找不到本地配置**：将 `yoimiya-voice.local.json` 放在 exe 同级目录；单文件 portable 放在外层启动 exe 同级。权重与服务独立运行，不装进挂件的 asar。
 
 角色素材与官方原声归原权利人所有。项目许可见 [LICENSE](../LICENSE)。
+
+### 语音服务退出并提示缺少 jieba_fast 词典
+
+若日志末尾为 `FileNotFoundError`，路径指向 `jieba_fast/dict.txt` 或 `jieba_fast/analyse/idf.txt`，请先在挂件设置页重新启动本地语音服务。挂件会检查同一 Python 环境下的 `jieba` 副本，只有大小和 SHA-256 均符合 `jieba_fast` 的 `RECORD` 安装清单才会补齐缺失文件。现有文件保持不变。
+
+此自动修复仅在挂件启动本地服务前执行。若校验失败或使用命令行独立启动，请从相同版本的整合包恢复上述缺失文件。无需重新下载角色模型。
