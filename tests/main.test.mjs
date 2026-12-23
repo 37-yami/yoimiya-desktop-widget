@@ -754,3 +754,53 @@ test('tray and widget menus share timer state and use saved intervals', () => {
     h.handlers.get('timer-control')(event, 'stop');
   }
 });
+
+test('profiles isolate keys and send opt-in memory only on typed chat', async () => {
+  const calls = [];
+  const h = mainHarness(
+    {},
+    {
+      chatComplete: async (config, options) => {
+        calls.push([config.apiKey, options.memory]);
+        return rawReply(1);
+      },
+    }
+  );
+  const event = enableAiChat(h);
+  const e = { sender: h.windows[1].webContents };
+  const save = (values) => h.handlers.get('save-preferences')(e, values);
+  const primary = h.handlers.get('get-preferences')(e);
+  const second = {
+    profileId: 'second',
+    llmBaseUrl: 'https://other.example/v1',
+    llmModel: 'demo',
+    memoryText: '喜欢简短回复',
+    memoryEnabled: true,
+  };
+  assert.equal(save({ ...second, apiKey: 'other-secret' }).ok, true);
+  assert.ok(!JSON.stringify(h.settings).includes(second.memoryText));
+  assert.ok(!JSON.stringify(h.handlers.get('get-preferences')(e)).includes('other-secret'));
+  await h.handlers.get('llm-chat')(event, '点击', 'one', { chat: false });
+  await h.handlers.get('llm-chat')(event, '聊天', 'two', { chat: true });
+  assert.deepEqual(calls, [
+    ['other-secret', ''],
+    ['other-secret', second.memoryText],
+  ]);
+  assert.equal(save({ ...second, llmBaseUrl: 'https://new.example', apiKey: 'another' }).ok, false);
+  assert.equal(save(primary).ok, true);
+  assert.equal(h.handlers.get('recent-chat')(e).length, 0);
+  await h.handlers.get('llm-chat')(event, '聊天', 'three', { chat: true });
+  assert.deepEqual(calls.at(-1), ['test-secret', '']);
+  assert.equal(save({ ...second, memoryText: '' }).preferences.memoryEnabled, false);
+  assert.equal(h.settings.second_memoryEncrypted, '');
+});
+
+test('only the widget can dismiss the first-run guide', () => {
+  const h = mainHarness();
+  const read = h.handlers.get('get-settings');
+  assert.equal(read().firstRun, true);
+  h.ipc.emit('guide-seen', { sender: {} });
+  assert.equal(read().firstRun, true);
+  h.ipc.emit('guide-seen', { sender: h.window.webContents });
+  assert.equal(read().firstRun, false);
+});

@@ -68,6 +68,7 @@ npm install
 ```
 yoimiya-desktop-widget/
 ├── main.js                    ← Electron 主进程（窗口 / 托盘 / 菜单 / 全屏检测 / 拖拽+惯性 / LLM/TTS 调用）
+├── ai-profiles.js             ← 独立 AI 连接、加密密钥和个人偏好
 ├── desktop.js                 ← 缩放、登录启动与接口来源校验
 ├── focus-timer.js             ← 专注、休息与一次性提醒
 ├── preload.js                 ← contextBridge 安全桥接（渲染 ↔ 主进程通信）

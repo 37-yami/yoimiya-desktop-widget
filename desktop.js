@@ -9,6 +9,11 @@ function widgetSize(percent, area) {
   };
 }
 
+function fitPosition(x, y, width, height, area) {
+  const clamp = (n, min, span) => Math.round(Math.max(min, Math.min(n, min + span)));
+  return [clamp(x, area.x, area.width - width), clamp(y, area.y, area.height - height)];
+}
+
 function loginOptions(app, env, exe, root) {
   return {
     name: 'YoimiyaDesktopWidget',
@@ -44,4 +49,12 @@ function validAiUrl(address) {
   );
 }
 
-module.exports = { widgetSize, loginOptions, loginEnabled, updateLogin, origin, validAiUrl };
+module.exports = {
+  fitPosition,
+  widgetSize,
+  loginOptions,
+  loginEnabled,
+  updateLogin,
+  origin,
+  validAiUrl,
+};

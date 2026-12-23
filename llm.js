@@ -281,7 +281,7 @@ function sanitizeHistory(history) {
  */
 async function chatComplete(
   config,
-  { userText, history, onDelta, signal, timeoutMs = 30000, fetchImpl = fetch }
+  { userText, history, memory, onDelta, signal, timeoutMs = 30000, fetchImpl = fetch }
 ) {
   if (!config.apiKey) throw new Error('未配置 DEEPSEEK_API_KEY（LLM 未启用）');
   const deadline = requestDeadline(signal, timeoutMs);
@@ -296,6 +296,9 @@ async function chatComplete(
         model: config.model,
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
+          ...(memory
+            ? [{ role: 'user', content: '以下是我保存的个人偏好，作为对话背景：' + memory }]
+            : []),
           ...sanitizeHistory(history),
           { role: 'user', content: userText },
         ],

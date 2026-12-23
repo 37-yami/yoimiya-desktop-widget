@@ -595,3 +595,13 @@ test('a stale load cannot switch the visible pose after returning to original', 
   r.element('spriteB').onload();
   assert.equal(r.widget().getPose(), 'excited');
 });
+
+test('custom idle lines, dark theme and low motion can be applied and reset', async () => {
+  const r = await renderer();
+  r.emit('onPreferencesChanged', { theme: 'dark', ecoMode: true, customLines: '测试一句' });
+  assert.equal(r.widget().pickSystemLine('idle').text, '测试一句');
+  assert.ok(r.body.classes.has('night') && r.body.classes.has('eco'));
+  r.emit('onPreferencesChanged', { theme: 'light', ecoMode: false, customLines: '' });
+  assert.notEqual(r.widget().pickSystemLine('idle').text, '测试一句');
+  assert.equal(r.body.classes.has('night'), false);
+});

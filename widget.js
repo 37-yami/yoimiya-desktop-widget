@@ -32,9 +32,26 @@
    *   ② 'window-hidden' — 窗口被隐藏（用户手动或全屏自动隐藏）
    *   ③ 'window-shown'  — 窗口被恢复显示
    */
+  let firstRun = false;
+  const scheme = window.matchMedia?.('(prefers-color-scheme: dark)');
+  function applyAppearance() {
+    const dark =
+      preferences.theme === 'dark' || (preferences.theme === 'system' && scheme?.matches);
+    document.body.classList[preferences.ecoMode ? 'add' : 'remove']('eco');
+    document.body.classList[dark ? 'add' : 'remove']('night');
+  }
+  scheme?.addEventListener('change', applyAppearance);
+  function showGuide() {
+    if (widgetHidden || aiBusy || chatOpen) return;
+    showNotice('拖动我来换位置，单击听台词。右键打开设置或番茄钟，找不到我时点托盘图标。');
+    firstRun = false;
+    window.electronAPI?.guideSeen?.();
+  }
   if (window.electronAPI) {
+    window.electronAPI.onGuide?.(showGuide);
     window.electronAPI.onPreferencesChanged?.((values, reset) => {
       preferences = values;
+      applyAppearance();
       if (!reset) return;
       cancelAiRequest();
       hideBubble();
@@ -48,6 +65,8 @@
           currentVolume = Number.isFinite(settings.volume) ? settings.volume / 100 : 1;
           aiChatEnabled = Boolean(settings.aiChatEnabled);
           if (settings.preferences) preferences = settings.preferences;
+          firstRun = Boolean(settings.firstRun);
+          applyAppearance();
         }
       })
       .catch(() => {
@@ -92,6 +111,7 @@
 
     // ③ 窗口隐藏时暂停音频（节省资源）
     window.electronAPI.onWindowHidden(() => {
+      document.body.classList.add('suspended');
       widgetHidden = true; // 😴 隐藏期间不发系统台词
       cancelAiRequest();
       hideBubble();
@@ -100,6 +120,7 @@
 
     // ④ 窗口恢复时不做额外操作（用户点击时自然会触发音频）
     window.electronAPI.onWindowShown(() => {
+      document.body.classList.remove('suspended');
       widgetHidden = false;
       markInteract(); // 恢复视为一次交互，重置 idle 计时
     });
@@ -155,7 +176,10 @@
     EMOTION_SPRITES && window.electronAPI?.getSpriteMode?.() === 'ai' ? 'ai' : 'original';
 
   const characterInner = document.getElementById('characterInner');
-  const {setPose,getPose}=window.createSpriteLayers(POSE_SOURCES,spriteMode==='ai'?'idle':'original');
+  const { setPose, getPose } = window.createSpriteLayers(
+    POSE_SOURCES,
+    spriteMode === 'ai' ? 'idle' : 'original'
+  );
 
   /**
    * 音效状态 —— 由主进程右键菜单通过 IPC 控制
@@ -368,6 +392,7 @@
    *   火星的飞行方向通过 CSS 自定义属性（--sx, --sy）随机化
    */
   function triggerSparkle() {
+    if (preferences.ecoMode || widgetHidden) return;
     // 先移除 active 类，重置动画状态
     sparkle.classList.remove('active');
     // 强制浏览器重排（reflow），使 CSS 动画能够重新触发
@@ -915,6 +940,7 @@
   const emotionParticles = document.getElementById('emotionParticles');
 
   function burstEmotionParticles(emo) {
+    if (preferences.ecoMode || widgetHidden) return;
     const glyphs = EMOTION_PARTICLES[emo];
     if (!glyphs || !emotionParticles) return;
     glyphs.forEach((glyph, i) => {
@@ -1142,7 +1168,10 @@
 
   /** 从某一类系统台词里随机取一条，避开该类上一条 */
   function pickSystemLine(kind) {
-    const list = SYSTEM_LINES[kind] || [];
+    const list =
+      kind === 'idle' && preferences.customLines
+        ? preferences.customLines.split('\n').map((text) => ({ text, emotion: 'happy' }))
+        : SYSTEM_LINES[kind] || [];
     if (list.length <= 1) return list[0];
     let i;
     do {
@@ -1431,7 +1460,12 @@
    * 之后气泡会在 4 秒后自动消失，用户也可以随时点击角色互动。
    */
   setTimeout(() => {
-    showBubble();
+    if (widgetHidden || chatOpen || aiBusy || bubble.classList.contains('show')) return;
+    if (firstRun) return showGuide();
+    if (!autoTalkAllowed()) return;
+    if (preferences.greeting)
+      showSystemBubbleWithEmotion({ text: preferences.greeting, emotion: 'happy' });
+    else showBubble();
   }, 1200);
 
   // ========================================================

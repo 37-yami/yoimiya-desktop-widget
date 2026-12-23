@@ -1,4 +1,9 @@
 const DEFAULT_PREFERENCES = Object.freeze({
+  theme: 'system',
+  customLines: '',
+  holidayGreetings: true,
+  anniversary: '',
+  ecoMode: false,
   widgetScale: 100,
   focusMinutes: 25,
   restMinutes: 5,
@@ -53,6 +58,23 @@ function sanitizePreferences(input = {}) {
         : fallback;
     } else result[key] = typeof value === 'string' ? value.trim().slice(0, 2000) : fallback;
   }
+  if (!['system', 'light', 'dark'].includes(result.theme)) result.theme = 'system';
+  result.customLines = [
+    ...new Set(
+      result.customLines
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+    ),
+  ]
+    .slice(0, 20)
+    .map((line) => Array.from(line).slice(0, 48).join(''))
+    .join('\n');
+  if (result.anniversary) {
+    const date = new Date('2000-' + result.anniversary + 'T00:00:00Z');
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(5, 10) !== result.anniversary)
+      throw new Error('纪念日请填写有效的月日，例如 08-15');
+  }
   result.ttsBaseUrl = validBaseUrl(result.ttsBaseUrl);
   return result;
 }
@@ -65,4 +87,24 @@ function isQuietHour(preferences, hour = new Date().getHours()) {
   return start < end ? hour >= start && hour < end : hour >= start || hour < end;
 }
 
-module.exports = { DEFAULT_PREFERENCES, sanitizePreferences, isQuietHour, validBaseUrl };
+function greetingForDay(p, day = new Date()) {
+  if (!p.holidayGreetings) return '';
+  const key = [day.getMonth() + 1, day.getDate()].map((v) => String(v).padStart(2, '0')).join('-');
+  if (key === p.anniversary) return '今天是你特别标记的日子，给自己留一点庆祝的时间吧！';
+  return (
+    {
+      '01-01': '新年快乐！今年的第一朵烟花，送给你！',
+      '05-01': '劳动节快乐！今天也给自己放个小假吧。',
+      '10-01': '国庆快乐！今晚一起看烟花吧！',
+      '12-31': '一年就要过去啦，记得夸夸今年的自己！',
+    }[key] || ''
+  );
+}
+
+module.exports = {
+  greetingForDay,
+  DEFAULT_PREFERENCES,
+  sanitizePreferences,
+  isQuietHour,
+  validBaseUrl,
+};

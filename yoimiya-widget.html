@@ -901,6 +901,14 @@
     body.electron-mode .bg-stars {
       display: none;
     }
+    body.night .speech-bubble,body.night .chat-bar,body.night .volume-panel {
+      --bubble-bg:#302835; --bubble-border:#ffaf79; --yoimiya-dark:#fff0da;
+      background:#302835; color:#fff0da; border-color:#ffaf79;
+    }
+    body.night .chat-bar input,body.night .chat-bar button,body.night .vol-value {color:#ffdbba;background:transparent}
+    body.night .chat-bar input::placeholder{color:#cfb9b0}
+    body.suspended * { animation-play-state: paused !important; }
+    body.eco :is(.yoimiya-widget, .character-frame, .character-inner, .click-hint, .star) { animation: none !important; }
   </style>
 </head>
 <body>

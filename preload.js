@@ -60,6 +60,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // ---- 查询初始状态（渲染进程主动调用） ----
+  onGuide: (callback) => ipcRenderer.on('show-guide', () => callback()),
+  guideSeen: () => ipcRenderer.send('guide-seen'),
   getSettings: () => ipcRenderer.invoke('get-settings'),
   onPreferencesChanged: (callback) => {
     ipcRenderer.on('preferences-changed', (_event, preferences, reset) =>

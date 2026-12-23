@@ -100,6 +100,23 @@
               </div>
               <fieldset class="settings-card">
                 <legend>桌面与启动</legend>
+                <label class="switch-row" for="ecoMode"
+                  ><span
+                    ><strong>低功耗模式</strong
+                    ><small>减少循环动效、粒子和拖动惯性，保留互动与语音。</small></span
+                  ><span class="switch"
+                    ><input type="checkbox" id="ecoMode" /><span
+                      class="switch-track"
+                      aria-hidden="true"
+                    ></span></span
+                ></label>
+                <label for="theme"
+                  >外观主题<select id="theme">
+                    <option value="system">跟随系统</option>
+                    <option value="light">晴昼 · 浅色</option>
+                    <option value="dark">夏夜 · 深色</option>
+                  </select></label
+                >
                 <label class="switch-row" for="autoStart"
                   ><span
                     ><strong>开机自启</strong
@@ -190,6 +207,39 @@
                 </div>
               </fieldset>
               <fieldset class="settings-card">
+                <legend>台词与纪念日</legend>
+                <label for="customLines"
+                  >自定义待机台词<textarea
+                    id="customLines"
+                    maxlength="2000"
+                    rows="4"
+                    placeholder="每行一句，例如：抬头看看窗外吧！"
+                  ></textarea>
+                </label>
+                <p class="field-hint">
+                  最多 20 句，每句 48 字。保存时去重并截短。填写后替换待机文字，清空可恢复。不会作为
+                  AI 聊天内容发送。
+                </p>
+                <label class="switch-row" for="holidayGreetings"
+                  ><span
+                    ><strong>节日启动问候</strong
+                    ><small>元旦、劳动节、国庆和跨年夜启动时显示文字祝福。</small></span
+                  ><span class="switch"
+                    ><input type="checkbox" id="holidayGreetings" /><span
+                      class="switch-track"
+                      aria-hidden="true"
+                    ></span></span
+                ></label>
+                <label for="anniversary"
+                  >我的纪念日（可选）<input
+                    type="text"
+                    id="anniversary"
+                    maxlength="5"
+                    pattern="[0-9]{2}-[0-9]{2}"
+                    placeholder="月-日，例如 08-15"
+                /></label>
+              </fieldset>
+              <fieldset class="settings-card">
                 <legend>安静时段</legend>
                 <label class="switch-row" for="quietHoursEnabled"
                   ><span><strong>定时免打扰</strong><small>在指定时间暂停主动搭话。</small></span
@@ -239,6 +289,16 @@
               </div>
               <fieldset class="settings-card">
                 <legend>连接设置</legend>
+                <label for="profileId"
+                  >模型配置<select id="profileId">
+                    <option value="primary">常用</option>
+                    <option value="second">备用一</option>
+                    <option value="third">备用二</option>
+                  </select></label
+                >
+                <p class="field-hint">
+                  每组单独保存接口、模型、密钥和记忆。切换后点击保存才会生效，近期对话会清空。
+                </p>
                 <div id="connectionStatus" class="connection-status" role="status"></div>
                 <label for="llmBaseUrl"
                   >接口地址<input
@@ -292,6 +352,33 @@
                     重置连接状态 <span aria-hidden="true">↻</span></button
                   ><span class="action-hint">连接失败后可以重新尝试</span>
                 </div>
+              </fieldset>
+              <fieldset class="settings-card">
+                <legend>长期记忆</legend>
+                <label class="switch-row" for="memoryEnabled"
+                  ><span
+                    ><strong>聊天时附上个人偏好</strong
+                    ><small
+                      >默认关闭。开启后，每次主动发送聊天消息都会把下方文字交给本组 AI
+                      服务。点击互动和主动搭话不附带。</small
+                    ></span
+                  ><span class="switch"
+                    ><input type="checkbox" id="memoryEnabled" /><span
+                      class="switch-track"
+                      aria-hidden="true"
+                    ></span></span
+                ></label>
+                <label for="memoryText"
+                  >我的偏好<textarea
+                    id="memoryText"
+                    rows="3"
+                    maxlength="500"
+                    placeholder="例如，喜欢简短的回复，正在学习绘画。请勿填写密码等敏感信息。"
+                  ></textarea>
+                </label>
+                <p class="field-hint">
+                  最多 500 字。保存在本机，使用 Windows 加密。关闭开关仍保留文字，清空并保存可删除。
+                </p>
               </fieldset>
               <fieldset class="settings-card">
                 <legend>近期对话</legend>

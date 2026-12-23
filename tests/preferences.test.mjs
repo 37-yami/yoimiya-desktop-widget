@@ -27,3 +27,15 @@ test('quiet hours cover midnight with an exclusive end and allow all day', () =>
   assert.equal(isQuietHour({ ...p, quietStartHour: 7 }, 12), true);
   assert.equal(isQuietHour({ ...p, quietHoursEnabled: false }, 0), false);
 });
+
+test('local greetings validate calendar dates, give personal days priority and respect opt out', () => {
+  const { greetingForDay } = require('../preferences');
+  const p = sanitizePreferences({ anniversary: '01-01', customLines: '早安\n早安\n  你好 ' });
+  assert.equal(p.customLines, '早安\n你好');
+  assert.throws(() => sanitizePreferences({ anniversary: '02-31' }));
+  assert.equal(sanitizePreferences({ anniversary: '02-29' }).anniversary, '02-29');
+  const day = new Date(2027, 0, 1);
+  assert.match(greetingForDay(p, day), /特别/);
+  assert.match(greetingForDay({ ...p, anniversary: '' }, day), /新年/);
+  assert.equal(greetingForDay({ ...p, holidayGreetings: false }, day), '');
+});

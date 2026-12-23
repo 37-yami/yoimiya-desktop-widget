@@ -1,6 +1,11 @@
+const scheme = window.matchMedia('(prefers-color-scheme: dark)');
+function applyTheme(mode) {
+  document.body.classList.toggle('night', mode === 'dark' || (mode === 'system' && scheme.matches));
+}
+scheme.addEventListener('change', () => applyTheme(document.getElementById('theme').value));
 const form = document.getElementById('preferences');
 const status = document.getElementById('status');
-const fields = [...form.querySelectorAll('input, textarea')];
+const fields = [...form.querySelectorAll('input, textarea, #theme, #profileId')];
 const voicePreset = document.getElementById('voicePreset');
 const voiceReference = document.getElementById('voiceReference');
 let previewAudio = null;
@@ -55,6 +60,7 @@ function setDirty(dirty) {
 
 let initialLogin = false;
 function syncControls() {
+  applyTheme(document.getElementById('theme').value);
   document.getElementById('scaleDisplay').textContent =
     document.getElementById('widgetScale').value + '%';
   const clear = document.getElementById('clearKey').checked;
@@ -180,7 +186,51 @@ function showVoiceFields(data) {
   updateDirty();
 }
 
+let profileList = [];
+let editingProfile = 'primary';
+const profileSelect = document.getElementById('profileId');
+const profileFields = [
+  'llmBaseUrl',
+  'llmModel',
+  'memoryText',
+  'memoryEnabled',
+  'clearKey',
+  'apiKey',
+];
+let originalProfile;
+function rememberProfile() {
+  const draft = formValues();
+  originalProfile = Object.fromEntries(profileFields.map((key) => [key, draft[key]]));
+}
+profileSelect.addEventListener('change', () => {
+  const next = profileList.find((p) => p.profileId === profileSelect.value);
+  const draft = formValues();
+  if (
+    !next ||
+    (profileFields.some((key) => draft[key] !== originalProfile[key]) &&
+      !window.confirm('切换会放弃当前配置尚未保存的连接和记忆修改。继续吗？'))
+  ) {
+    profileSelect.value = editingProfile;
+    updateDirty();
+    return;
+  }
+  editingProfile = next.profileId;
+  for (const key of profileFields) {
+    const field = document.getElementById(key);
+    if (field.type === 'checkbox') field.checked = Boolean(next[key]);
+    else field.value = next[key] ?? '';
+  }
+  hideHistory();
+  showConnectionStatus(next);
+  syncControls();
+  rememberProfile();
+  updateDirty();
+  status.textContent = '保存后切换配置。当前聊天仍使用已保存的配置。';
+});
 function showState(data) {
+  profileList = data.aiProfiles || [];
+  editingProfile = data.profileId || 'primary';
+  data = { ...data, profileId: editingProfile };
   initialLogin = Boolean(data.autoStart);
   data = { ...data, widgetScale: data.widgetScale ?? 100 };
   for (const field of fields) {
@@ -196,6 +246,7 @@ function showState(data) {
   showVoiceProgress(data.voiceServiceState);
   syncControls();
   baseline = formValues();
+  rememberProfile();
   setDirty(false);
   showTimer(data.activeTimer);
   document.getElementById('apiKey').type = 'password';
@@ -386,6 +437,19 @@ async function showHistory(clear) {
       const line = document.createElement('p');
       line.className = row.role;
       line.textContent = (row.role === 'user' ? '我 · ' : '宵宫 · ') + row.content;
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'copy-message';
+      copy.textContent = '复制';
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(row.content);
+          copy.textContent = '已复制';
+        } catch {
+          copy.textContent = '请手动复制';
+        }
+      });
+      line.prepend(copy);
       recentChat.append(line);
     }
     if (!rows.length) recentChat.textContent = '暂无近期对话';

@@ -51,10 +51,10 @@ const {
 const { checkTtsHealth, ttsLocal, switchTtsWeights } = require('./tts');
 const { createSpeechPipeline } = require('./speech-pipeline');
 const {
+  greetingForDay,
   DEFAULT_PREFERENCES,
   sanitizePreferences,
   isQuietHour,
-  validBaseUrl,
 } = require('./preferences');
 const { coversDisplay, createFullscreenMonitor } = require('./fullscreen');
 const { createChatHistory } = require('./chat-history');
@@ -87,14 +87,7 @@ function localVoiceProfile() {
 
 // 设置持久化（electron-store，写入 userData/widget-settings.json）
 initStore();
-const {
-  widgetSize,
-  loginOptions,
-  loginEnabled,
-  updateLogin,
-  origin,
-  validAiUrl,
-} = require('./desktop');
+const { fitPosition, widgetSize, loginOptions, loginEnabled, updateLogin } = require('./desktop');
 const login = loginOptions(app, process.env, process.execPath, __dirname);
 let WIDGET_WIDTH, WIDGET_HEIGHT;
 function applySize(percent, area) {
@@ -103,13 +96,17 @@ function applySize(percent, area) {
   WIDGET_HEIGHT = height;
   return scale;
 }
-function resizeWidget(percent) {
+function resizeWidget(percent, area) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const bounds = mainWindow.getBounds();
-  const scale = applySize(percent, screen.getDisplayMatching(bounds).workArea);
-  const [x, y] = clampToWorkArea(
+  area ||= screen.getDisplayMatching(bounds).workArea;
+  const scale = applySize(percent, area);
+  const [x, y] = fitPosition(
     bounds.x + bounds.width - WIDGET_WIDTH,
-    bounds.y + bounds.height - WIDGET_HEIGHT
+    bounds.y + bounds.height - WIDGET_HEIGHT,
+    WIDGET_WIDTH,
+    WIDGET_HEIGHT,
+    area
   );
   stopInertia();
   mainWindow.setBounds({ x, y, width: WIDGET_WIDTH, height: WIDGET_HEIGHT });
@@ -161,40 +158,37 @@ function getPreferences() {
     ),
     localVoiceProfile()
   );
-  return { ...result, focusing: timer.current()?.kind === 'focus' && !timer.current().paused };
+  return {
+    ...result,
+    greeting: greetingForDay(result),
+    focusing: timer.current()?.kind === 'focus' && !timer.current().paused,
+  };
 }
 
+const { createProfiles } = require('./ai-profiles');
+const profiles = createProfiles({
+  getSetting,
+  setSetting,
+  safeStorage,
+  loadDefaults: () => {
+    const directory =
+      process.env.PORTABLE_EXECUTABLE_DIR ||
+      (app.isPackaged ? path.dirname(process.execPath) : __dirname);
+    return loadLlmConfig(process.env, path.join(directory, '.env.local'));
+  },
+});
 function loadRuntimeLlmConfig() {
-  const directory =
-    process.env.PORTABLE_EXECUTABLE_DIR ||
-    (app.isPackaged ? path.dirname(process.execPath) : __dirname);
-  const config = loadLlmConfig(process.env, path.join(directory, '.env.local'));
-  const encrypted = getSetting('llmApiKeyEncrypted');
-  const envOrigin = origin(config.baseUrl);
-  config.baseUrl = getSetting('llmBaseUrl') || config.baseUrl;
-  const target = origin(config.baseUrl);
-  const safeTarget = target && validAiUrl(config.baseUrl);
-  if (!safeTarget || envOrigin !== target || getSetting('llmKeyDisabled') || encrypted)
-    config.apiKey = '';
-  config.keySource = config.apiKey ? '环境变量或 .env.local' : '';
-  if (encrypted && safeTarget && (getSetting('llmKeyOrigin') || target) === target) {
-    try {
-      config.apiKey = safeStorage.decryptString(Buffer.from(encrypted, 'base64'));
-      config.keySource = 'Windows 加密存储';
-    } catch (_) {
-      console.warn('保存的 API Key 无法解密，请在设置中重新填写');
-    }
-  }
-
-  config.model = getSetting('llmModel') || config.model;
-  config.enabled = Boolean(config.apiKey);
-  return config;
+  return profiles.read(profiles.active());
 }
 
 function publicPreferences() {
   const profile = localVoiceProfile();
   return {
     ...getPreferences(),
+    aiProfiles: profiles.list(),
+    profileId: llmConfig.profileId,
+    memoryText: llmConfig.memoryText,
+    memoryEnabled: llmConfig.memoryEnabled,
     llmBaseUrl: llmConfig.baseUrl,
     llmModel: llmConfig.model,
     autoStart: loginEnabled(app, login),
@@ -341,7 +335,7 @@ function llmAvailable() {
  * @param {Array<{role: string, content: string}>} history 之前的对话轮次（输入条的多轮对话才传）
  * @returns {Promise<{reply: object, raw: string}>} 解析后的三元组 + 模型原始输出（原始输出用于记入对话历史）
  */
-async function runLlmReply(userText, request, onSentence = () => {}, history = []) {
+async function runLlmReply(userText, request, onSentence = () => {}, history = [], chat = false) {
   if (!llmAvailable()) throw new Error('LLM 未启用（无 key 或已因连续失败停用）');
   const streamer = new TextFieldStreamer();
   const sendSentence = (s) => {
@@ -358,6 +352,7 @@ async function runLlmReply(userText, request, onSentence = () => {}, history = [
   try {
     const full = await chatComplete(llmConfig, {
       userText,
+      memory: chat && llmConfig.memoryEnabled ? llmConfig.memoryText : '',
       history,
       signal: request.controller.signal,
       onDelta: (delta) => {
@@ -554,6 +549,7 @@ function buildContextMenu() {
       },
     },
     timerItems(timer, getPreferences()),
+    { label: '使用提示', click: () => mainWindow?.webContents.send('show-guide') },
     ...devMenuItems(),
     {
       label: '❌ 关闭挂件',
@@ -690,15 +686,17 @@ function clampToWorkArea(x, y) {
     width: WIDGET_WIDTH,
     height: WIDGET_HEIGHT,
   });
-  const wa = display.workArea;
-  const nx = Math.min(Math.max(x, wa.x), wa.x + wa.width - WIDGET_WIDTH);
-  const ny = Math.min(Math.max(y, wa.y), wa.y + wa.height - WIDGET_HEIGHT);
-  return [Math.round(nx), Math.round(ny)];
+  return fitPosition(x, y, WIDGET_WIDTH, WIDGET_HEIGHT, display.workArea);
 }
 
 /** 将挂件重置到主显示器右下角默认位置（挂件"丢失"时的找回手段） */
+function refitDisplay() {
+  if (!mainWindow || mainWindow.isDestroyed() || dragState) return;
+  resizeWidget(getSetting('widgetScale') || 100);
+}
 function resetWidgetPosition() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  resizeWidget(getSetting('widgetScale') || 100, screen.getPrimaryDisplay().workArea);
   const { x, y, width: sw, height: sh } = screen.getPrimaryDisplay().workArea;
   mainWindow.setPosition(
     ...clampToWorkArea(x + sw - WIDGET_WIDTH - EDGE_RIGHT, y + sh - WIDGET_HEIGHT - EDGE_BOTTOM)
@@ -860,7 +858,17 @@ function stopProactiveScheduler() {
 // 🪟 创建透明无边框置顶窗口
 // ============================================================
 function createWindow() {
-  const zoomFactor = applySize(getPreferences().widgetScale, screen.getPrimaryDisplay().workArea);
+  const savedPos = getSetting('windowPosition');
+  const saved = Array.isArray(savedPos) && savedPos.length === 2 && savedPos.every(Number.isFinite);
+  const display = saved
+    ? screen.getDisplayMatching({
+        x: Math.round(savedPos[0]),
+        y: Math.round(savedPos[1]),
+        width: 1,
+        height: 1,
+      })
+    : screen.getPrimaryDisplay();
+  const zoomFactor = applySize(getPreferences().widgetScale, display.workArea);
   const {
     x: areaX,
     y: areaY,
@@ -869,15 +877,9 @@ function createWindow() {
   } = screen.getPrimaryDisplay().workArea;
 
   // ---- 启动位置：优先恢复上次保存的位置（钳制回工作区，防"丢失"） ----
-  const savedPos = getSetting('windowPosition');
   let posX, posY;
-  if (
-    Array.isArray(savedPos) &&
-    savedPos.length === 2 &&
-    Number.isFinite(savedPos[0]) &&
-    Number.isFinite(savedPos[1])
-  ) {
-    [posX, posY] = clampToWorkArea(savedPos[0], savedPos[1]);
+  if (saved) {
+    [posX, posY] = fitPosition(...savedPos, WIDGET_WIDTH, WIDGET_HEIGHT, display.workArea);
   } else {
     [posX, posY] = clampToWorkArea(
       areaX + screenW - WIDGET_WIDTH - EDGE_RIGHT,
@@ -979,6 +981,8 @@ if (!gotTheLock) {
     llmConfig = loadRuntimeLlmConfig();
     createWindow();
     createTray();
+    for (const name of ['display-added', 'display-removed', 'display-metrics-changed'])
+      screen.on(name, refitDisplay);
     powerMonitor.on('resume', timer.tick);
     startFullscreenPolling(); // 默认开启全屏检测
     startProactiveScheduler(); // P1-D：系统空闲主动搭话
@@ -1001,6 +1005,8 @@ app.on('window-all-closed', () => {
 
 // 确保应用最终能退出（同时销毁托盘，避免 Windows 托盘图标残留）
 app.on('will-quit', () => {
+  for (const name of ['display-added', 'display-removed', 'display-metrics-changed'])
+    screen.removeListener(name, refitDisplay);
   powerMonitor.removeListener('resume', timer.tick);
   timer.stop();
   voiceService.stop();
@@ -1019,8 +1025,12 @@ app.on('will-quit', () => {
 // ============================================================
 
 // 渲染进程查询全部设置（音量等一次性下发）
+ipcMain.on('guide-seen', (event) => {
+  if (fromWidgetWindow(event.sender)) setSetting('guideSeen', true);
+});
 ipcMain.handle('get-settings', () => {
   return {
+    firstRun: !getSetting('guideSeen'),
     soundEnabled,
     alwaysOnTop,
     volume: getSetting('volume'),
@@ -1194,36 +1204,17 @@ ipcMain.handle('save-preferences', (event, values) => {
   if (event.sender !== settingsWindow?.webContents) throw new Error('无权修改设置');
   try {
     const preferences = sanitizePreferences(values);
-    const baseUrl = validBaseUrl(values.llmBaseUrl);
-    const model = String(values.llmModel || '')
-      .trim()
-      .slice(0, 120);
-    if (!model) throw new Error('请填写模型名称');
-    const key = String(values.apiKey || '').trim();
-    if (key && !safeStorage.isEncryptionAvailable())
-      throw new Error('Windows 加密服务不可用，无法保存 Key');
-    if (!validAiUrl(baseUrl)) throw new Error('远程 AI 接口请使用 HTTPS，本机可使用 HTTP');
-    if (
-      !key &&
-      !values.clearKey &&
-      (llmConfig.enabled || getSetting('llmApiKeyEncrypted')) &&
-      origin(baseUrl) !== origin(llmConfig.baseUrl)
-    )
-      throw new Error('已更换接口来源，请重新填写 Key 或勾选清除密钥');
-    const encrypted = key ? safeStorage.encryptString(key).toString('base64') : null;
+    const commitProfile = profiles.prepare(values);
     const previous = getPreferences();
     if (values.autoStartChanged === true) updateLogin(app, login, values.autoStart);
-    if (encrypted || values.clearKey) {
-      setSetting('llmApiKeyEncrypted', encrypted || '');
-      setSetting('llmKeyDisabled', !encrypted);
-      setSetting('llmKeyOrigin', encrypted ? origin(baseUrl) : '');
-    }
-    setSetting('llmBaseUrl', baseUrl);
-    setSetting('llmModel', model);
+    commitProfile();
     for (const [name, value] of Object.entries(preferences)) setSetting(name, value);
     if (previous.widgetScale !== preferences.widgetScale) resizeWidget(preferences.widgetScale);
     const nextLlmConfig = loadRuntimeLlmConfig();
     const aiChanged =
+      nextLlmConfig.profileId !== llmConfig.profileId ||
+      nextLlmConfig.memoryEnabled !== llmConfig.memoryEnabled ||
+      nextLlmConfig.memoryText !== llmConfig.memoryText ||
       nextLlmConfig.baseUrl !== llmConfig.baseUrl ||
       nextLlmConfig.model !== llmConfig.model ||
       nextLlmConfig.apiKey !== llmConfig.apiKey;
@@ -1292,7 +1283,8 @@ ipcMain.handle('llm-chat', async (event, userText, requestId, options = {}) => {
       text,
       request,
       (sentence) => pipeline.push(sentence),
-      chat ? chatHistory.forRequest() : []
+      chat ? chatHistory.forRequest() : [],
+      chat
     );
     if (request.controller.signal.aborted) return { ok: false, cancelled: true };
     if (chat) chatHistory.push(text, raw);
@@ -1347,7 +1339,12 @@ ipcMain.on('drag-move', () => {
 });
 
 ipcMain.on('drag-end', () => {
-  startInertia(); // 松手惯性滑行（速度不足时内部直接跳过）
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const area = screen.getDisplayMatching(mainWindow.getBounds()).workArea;
+  const percent = getSetting('widgetScale') || 100;
+  const size = widgetSize(percent, area);
+  if (size.width !== WIDGET_WIDTH || size.height !== WIDGET_HEIGHT) resizeWidget(percent, area);
+  else if (!getSetting('ecoMode')) startInertia();
   dragState = null;
   saveWindowPosition(); // 💾 拖拽结束即保存位置
 });

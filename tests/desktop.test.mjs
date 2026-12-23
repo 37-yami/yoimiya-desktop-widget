@@ -148,3 +148,16 @@ test('resume after sleep respects the original rest deadline, even after both ph
     t.stop();
   }
 });
+
+test('fit positions on displays to the left of primary and after disconnect', () => {
+  const { fitPosition } = require('../desktop');
+  assert.deepEqual(
+    fitPosition(-80, 800, 240, 350, { x: -1280, y: 20, width: 1280, height: 800 }),
+    [-240, 470]
+  );
+  assert.deepEqual(
+    fitPosition(-1100, 300, 240, 350, { x: 0, y: 40, width: 1920, height: 1040 }),
+    [0, 300]
+  );
+  assert.equal(sanitizePreferences({}).ecoMode, false);
+});
